@@ -1,0 +1,925 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,top=2.0cm,bottom=2.0cm,left=1.9cm,right=1.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{textcomp}
+\usepackage{amsmath}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\linespread{1.06}
+\setlist{nosep,leftmargin=1.4em}
+
+\definecolor{winbg}{RGB}{228,244,231}
+\definecolor{bhbg}{RGB}{204,235,212}
+\definecolor{rulegray}{RGB}{180,185,192}
+\definecolor{subhead}{RGB}{24,48,82}
+
+\pagestyle{fancy}
+\setlength{\headheight}{13.5pt}
+\fancyhf{}
+\lhead{\small\textit{AQFM: Complete Experimental Results \& Table-by-Table Guide}}
+\rhead{\small\textit{Mehta, Mandal, \& Thakur}}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\newenvironment{plainnote}[1]{%
+  \par\medskip\noindent\textbf{\color{subhead}#1: }\ignorespaces
+}{\par\medskip}
+
+\begin{document}
+
+% -------------------------------------------------------------------------
+% Title Block
+% -------------------------------------------------------------------------
+\begin{center}
+{\LARGE\bfseries\color{subhead} AQFM: Complete Experimental Results, Diagnostics, and Table-by-Table Explanation}\\[6pt]
+{\normalsize \textbf{Phalak Mehta} (Lead Author), \textbf{Subhojit Mandal}, and \textbf{Mainak Thakur}}\\[2pt]
+{\small Department of Computer Science and Engineering, Indian Institute of Information Technology Sri City, India}\\[4pt]
+{\small Technical Report $\cdot$ Repository branch \texttt{aqfm-v2} (commit \texttt{fdb8f19}) $\cdot$ November 2026}
+\end{center}
+
+\hrule height 0.7pt
+\vspace{6pt}
+
+\noindent\textbf{Purpose of this report.}
+This document walks through everything we built, fixed, tested, and observed across the Air Quality Foundation Model (AQFM) project in plain, direct language. Every table produced across the Delhi benchmark, the second test year (2024), component ablations, extreme-value analysis, station forensics, missing-data stress tests, historical gap-filling, and Mumbai cross-city transfer is included here alongside three things for each table: (1)~\emph{what we were testing and why}, (2)~\emph{how to read the columns and numbers}, and (3)~\emph{what the numbers actually say}, including where AQFM failed or tied with simpler baselines. All values come directly from verified result files (\texttt{results/TABLES.md}, \texttt{results/paper/*.json}, and \texttt{results/*.json}).
+
+\vspace{4pt}
+\tableofcontents
+\vspace{6pt}
+\hrule height 0.4pt
+
+% =========================================================================
+% SECTION 1
+% =========================================================================
+\section{Project Overview: What We Set Out to Do and What Actually Happened}
+
+The goal of this project was to build a single, lightweight model that forecasts five regulated air pollutants---\textbf{PM$_{2.5}$}, \textbf{PM$_{10}$}, \textbf{O$_3$} (ozone), \textbf{NO$_x$}, and \textbf{NO$_2$}---every 15 minutes from 1 hour up to 72 hours ahead at city air-quality monitoring stations, while outputting an honest probability range (not just a single number) and handling missing sensor data cleanly.
+
+In short, here is the honest balance sheet of what worked and what did not:
+\begin{itemize}
+    \item \textbf{Fixing broken benchmarks came first:} Before trusting any neural network result, an audit of our inherited pipeline and baselines uncovered six serious bugs (missing 2018--2020 weather archives linearly interpolated across years, a 5.5-hour UTC/IST timezone shift, mixed hPa/mmHg pressure units, future PM$_{10}$ leakage in XGBoost, a $+48$\,h future leak in seasonal naive, and 1-hour-stale inputs in XGBoost). Fixing these materially changed the rankings.
+    \item \textbf{A 4.57M-parameter model matched a 23.8M prototype:} Shrinking the model from \textbf{v1} (23.80M weights) to \textbf{v2-M} (4.57M weights) with relative station coordinates kept Delhi 24\,h PM$_{2.5}$ error virtually identical (32.26 vs 32.04\,\textmu g/m$^3$) while cutting parameters by 81\,\% and allowing cross-city transfer.
+    \item \textbf{Where AQFM clearly won:} On strictly identical forecasts against a fair, input-aligned XGBoost baseline (40 pollutant--lead--weather tests), AQFM achieved \textbf{14 statistically significant wins and 0 losses} (11 surviving strict Benjamini--Hochberg multiple-testing control). Most wins are at 6\,h and on chemically coupled gases (O$_3$, NO$_x$, NO$_2$), where cross-channel attention learns daytime photochemistry across species while single-target trees model each pollutant alone. Without future weather, AQFM also beat three deep baselines (PatchTST, E-STGCN, IBM TTM) in \textbf{12 of 24 comparisons}.
+    \item \textbf{Direct NO$_2$ forecasting solved a hardware interference bug:} Earlier AQFM versions computed $\mathrm{NO}_2 = \mathrm{NO}_x - \mathrm{NO}$. Real field analyzers suffer molybdenum-converter cross-sensitivity, breaking $\mathrm{NO}+\mathrm{NO}_2=\mathrm{NO}_x$ conservation at 10 of 37 stations. Forecasting NO$_2$ directly cut 24\,h NO$_2$ error from 15.21 to 12.87\,\textmu g/m$^3$ ($p < 0.001$).
+    \item \textbf{Seasonal priors helped winter smog:} Adding discrete India-season embeddings (\textbf{v2-M-S}, +2,048 parameters) lowered 24\,h PM$_{2.5}$ error by 2.35\,\textmu g/m$^3$ in November, 2.03\,\textmu g/m$^3$ in the Very Poor band, and 2.93\,\textmu g/m$^3$ in the Severe band without future weather.
+    \item \textbf{Where AQFM hit limits or lost:} (a)~At 1\,h on PM$_{2.5}$, persistence and fair XGBoost tie AQFM because the most recent sensor reading dominates short-lead accuracy. (b)~Beyond 6\,h on particulates, all models hit a shared ceiling: 34.0\,\% of test hours (Very Poor and Severe episodes) generate 63.0\,\% of cumulative error because sudden crop burning and fireworks cannot be predicted from station history alone. (c)~On offline historical gap-filling (where future readings after a gap exist), a dedicated XGBoost gap-filler beats AQFM (17.35 vs 29.43\,\textmu g/m$^3$ on 24\,h PM$_{2.5}$ gaps). (d)~Zero-shot transfer to coastal Mumbai failed for PM$_{2.5}$ (15.14 vs persistence 11.55), and virtual sensing at stations with zero history failed ($\approx 62$\,\textmu g/m$^3$ MAE).
+\end{itemize}
+
+% =========================================================================
+% SECTION 2
+% =========================================================================
+\section{Datasets, Exploratory Statistics, and the Six Benchmark Bugs We Fixed}
+
+\subsection{What Data We Collected and How It Was Split}
+
+We built two clean, chronologically split benchmarks:
+\begin{enumerate}
+    \item \textbf{Delhi (Primary Benchmark):} 37 Continuous Ambient Air Quality Monitoring Stations (CAAQMS) from the Central Pollution Control Board (CPCB), covering 1 January 2018 to 31 December 2025 at 15-minute resolution ($280,512$ steps per station; $10,378,944$ total station-timesteps). We trained on 2018--2023, selected hyperparameters and checkpoints on 2024, and tested on held-out 2025 (362 midnight forecast origins $\times$ 37 stations = 13,394 test windows). For a second-year check, we also trained on 2018--2022, validated on 2023, and tested on 2024.
+    \item \textbf{Mumbai (Cross-City Transfer Benchmark):} 28 stations at hourly resolution covering 2023--2024 (17,544 hours). Because the inherited Mumbai array lacked NO, SO$_2$, NH$_3$, CO, benzene, and 3 of 8 future weather channels, and contained unflagged forward-filled flatlines, we masked runs of $\ge 3$ identical consecutive hourly values (16.3\,\% of PM$_{2.5}$ and 13.8--15.3\,\% of PM$_{10}$, O$_3$, and NO$_x$), dropped 8 stuck weather sensors, aligned ERA5 to IST, and matched 19 verified station coordinates. Models trained on the last 1, 3, 6, or 12 months of 2023, validated on Jan--Jun 2024, and tested on Jul--Dec 2024 (181 days).
+\end{enumerate}
+
+\noindent\textbf{Important distinction on future weather:} Missing station weather and hourly Planetary Boundary Layer Height (BLH) are filled using ERA5 atmospheric reanalysis. Because ERA5 is realized historical weather (not a real-time weather forecast), every Delhi model is evaluated in two modes: \emph{with future ERA5 weather} (an upper bound assuming accurate weather forecasts) and \emph{no future weather} (a realistic operational baseline using past readings only).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{../paper/figures/fig_maps.pdf}
+\caption{\textbf{Station networks and evaluation splits.} (a)~37 CPCB stations in landlocked Delhi. (b)~28 stations in coastal Mumbai. (c)~Chronological train, validation, and held-out test splits used across all experiments so future data never leaks into training or model selection.}
+\label{fig:maps}
+\end{figure}
+
+\subsection{Table 1: Delhi Input Channels and Exploratory Data Analysis (2018--2025)}
+
+\textbf{What this table shows:} Table~\ref{tab:rep_eda} lists all 18 raw channels recorded across Delhi from 2018 to 2025 (plus two derived stoichiometric ratios, $\mathrm{PM}_{2.5}/\mathrm{PM}_{10}$ and $\mathrm{NO}/\mathrm{NO}_x$, making 20 model input channels). Wind Speed (WS) and Wind Direction (WD) are converted to East--West ($U$) and North--South ($V$) vectors so circular angles around $0^\circ/360^\circ$ do not break averaging. Static station properties (elevation, 1\,km built-up fraction, 1\,km green cover, and coastline distance) come from GLO-30, ESA WorldCover, and Natural Earth.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{All 18 Delhi benchmark channels (2018--2025, 37 stations, $N_{\text{total}} = 10,378,944$ station-timesteps). Pollutant statistics cover observed readings only; meteorological channels reflect the ERA5-filled series used as inputs.}
+\label{tab:rep_eda}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrr}
+\toprule
+Channel (Units) & Source & Mean & Std & Min & Median (50\%) & 75\% & Max & Valid Readings \\
+\midrule
+PM$_{2.5}$ (\textmu g/m$^3$) & CPCB (target) & 102.94 & 97.31 & 0.01 & 69.90 & 136.10 & 1000.00 & 8,940,911 (86.1\%) \\
+PM$_{10}$ (\textmu g/m$^3$) & CPCB (target) & 207.65 & 147.49 & 0.01 & 172.00 & 277.20 & 1000.00 & 8,732,475 (84.1\%) \\
+NO$_2$ (\textmu g/m$^3$) & CPCB (target) & 40.44 & 35.72 & 0.01 & 30.40 & 52.93 & 500.00 & 8,900,725 (85.8\%) \\
+NO$_x$ (ppb) & CPCB (target) & 50.65 & 61.33 & 0.00 & 29.93 & 57.20 & 500.00 & 8,872,474 (85.5\%) \\
+NO (\textmu g/m$^3$) & CPCB & 30.80 & 57.52 & 0.01 & 9.70 & 27.80 & 500.00 & 8,729,283 (84.1\%) \\
+O$_3$ (\textmu g/m$^3$) & CPCB (target) & 32.26 & 35.38 & 0.01 & 19.46 & 41.92 & 498.48 & 8,678,870 (83.6\%) \\
+SO$_2$ (\textmu g/m$^3$) & CPCB & 12.74 & 11.58 & 0.01 & 9.80 & 16.30 & 200.00 & 6,934,594 (66.8\%) \\
+NH$_3$ (\textmu g/m$^3$) & CPCB & 41.03 & 27.80 & 0.01 & 35.00 & 50.10 & 500.00 & 6,934,178 (66.8\%) \\
+CO (mg/m$^3$) & CPCB & 1.32 & 1.16 & 0.00 & 1.00 & 1.60 & 29.99 & 8,623,219 (83.1\%) \\
+Benzene (\textmu g/m$^3$) & CPCB & 2.75 & 4.89 & 0.00 & 1.30 & 3.30 & 200.00 & 6,934,600 (66.8\%) \\
+\midrule
+AT ($^\circ$C) & CPCB + ERA5 & 25.18 & 8.29 & 0.10 & 26.88 & 31.21 & 55.00 & 10,378,884 \\
+RH (\%) & CPCB + ERA5 & 63.35 & 21.64 & 0.01 & 65.68 & 81.50 & 100.00 & 10,378,944 \\
+WS (m/s) & CPCB + ERA5 & 1.52 & 1.30 & 0.003 & 1.20 & 2.17 & 49.57 & 10,378,944 \\
+WD (deg) & CPCB + ERA5 & 190.53 & 102.11 & 0.00 & 190.38 & 287.20 & 360.00 & 10,378,944 \\
+SR (W/m$^2$) & CPCB + ERA5 & 149.20 & 223.39 & 0.00 & 19.12 & 226.60 & 1500.00 & 10,378,643 \\
+BP (mmHg) & CPCB + ERA5 & 737.58 & 8.06 & 675.13 & 737.33 & 742.00 & 900.00 & 10,378,944 \\
+TOT-RF (mm) & CPCB + ERA5 & 0.04 & 2.52 & 0.00 & 0.00 & 0.00 & 499.50 & 10,371,777 \\
+BLH (m) & ERA5 (hourly) & 489.90 & 653.38 & 9.96 & 204.28 & 692.41 & 5238.77 & 10,378,944 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_eda} tells us}
+Every pollutant is heavily right-skewed: the mean is much higher than the median (for example, PM$_{2.5}$ mean is 102.94 vs median 69.90\,\textmu g/m$^3$, and NO mean is 30.80 vs median 9.70\,\textmu g/m$^3$). Both PM$_{2.5}$ and PM$_{10}$ hit the CPCB analyzer upper hardware cap of 1,000.00\,\textmu g/m$^3$ (1,827 PM$_{10}$ records across 14 stations). Similarly, Boundary Layer Height (BLH) has a median of 204.28\,m against a mean of 489.90\,m, meaning Delhi spends half its time under shallow atmospheric lids that trap surface emissions. That right-skewness is why AQFM transforms concentrations with $\log(1+x)$ before normalizing.
+\end{plainnote}
+
+\subsection{Table 2: Six Data and Baseline Defects Discovered and Fixed}
+
+\textbf{What we checked:} When we first inherited the data pipeline and baseline scripts, some baseline scores looked suspiciously high or low. A full line-by-line audit uncovered six major bugs listed in Table~\ref{tab:rep_bugs}.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Six critical defects uncovered in the starting data pipeline and baseline scripts, and their measurable impact after fixing.}
+\label{tab:rep_bugs}
+\begin{tabularx}{\textwidth}{p{0.23\textwidth}p{0.37\textwidth}p{0.34\textwidth}}
+\toprule
+\textbf{Defect Found} & \textbf{What Was Going Wrong} & \textbf{How We Fixed It \& Measured Impact} \\
+\midrule
+1. Multi-year ERA5 gap & ERA5 files for Apr 2017--Dec 2020 were missing on disk; the script linearly interpolated weather across 3+ years, corrupting 2018--2020 inputs. & Re-downloaded missing ERA5 archives and restricted linear interpolation strictly to intra-hour (15-min) steps. \\
+2. UTC--IST timezone mismatch & ERA5 timestamps (UTC) were joined directly to CPCB (IST, UTC+05:30), shifting solar and BLH cycles by 5\,h~30\,min. & Shifted ERA5 strictly to IST before joining; verified CPCB interval-start stamping against solar noon across 58,274 native daytime-complete station-days ($-13.13$\,min median). \\
+3. Mixed pressure units & 5,410,316 of 5,930,665 barometric pressure readings (91.2\,\%) were logged in hPa inside a column labelled mmHg. & Converted every pressure reading $> 900$ by the exact physical factor $0.750062$ to mmHg. \\
+4. Target-time PM$_{10}$ leak in XGBoost & Starting XGBoost fed observed PM$_{10}$ at the \emph{target} timestamp into PM$_{2.5}$ prediction---information unavailable in real life. & Removed future target-time PM$_{10}$ and fixed ERA5 alignment; XGBoost 24\,h PM$_{2.5}$ MAE rose from 36.15 to 38.63\,\textmu g/m$^3$. \\
+5. Future leak in seasonal naive & Starting seasonal naive accidentally read a value 48\,h \emph{after} the forecast origin when scoring 72\,h leads. & Fixed lag indexing to strictly past days; in Mumbai, the leaky naive would have falsely beaten deep models at 72\,h. \\
+6. Stale lag indexing in XGBoost & Starting XGBoost read its newest pollutant value 1\,h before forecast origin (45\,min staler than AQFM/persistence) and filled gaps with zero. & Built an input-aligned ``fair'' XGBoost looking up the latest valid reading (up to 7 days back); 1\,h PM$_{2.5}$ MAE dropped 17.97 $\to$ 15.49. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{plainnote}{Why Table~\ref{tab:rep_bugs} matters}
+Every single defect in Table~\ref{tab:rep_bugs} would have changed a major conclusion of this work. For example, before fixing bug 6, AQFM appeared to crush XGBoost at 1\,h (15.80 vs 17.97\,\textmu g/m$^3$). Once XGBoost was given the same up-to-date sensor reading at 00:00 IST, 1\,h became a statistical tie (15.80 vs 15.49, $p = 0.274$). Reporting both the ``input-aligned'' XGBoost and the ``as-published'' XGBoost keeps the comparison completely honest.
+\end{plainnote}
+
+% =========================================================================
+% SECTION 3
+% =========================================================================
+\section{How AQFM Works (In Simple Terms), Configurations, and Inference Latency}
+
+Rather than using one giant black box, AQFM splits forecasting into five clean, understandable steps:
+\begin{enumerate}
+    \item \textbf{MaskedRevIN (Safe Scaling):} For each station and channel over the past 128\,h (512 steps), we compute mean and standard deviation \emph{only} across valid observed steps (ignoring outages). If fewer than 16 steps (4\,h) are observed, it falls back safely to global training statistics so it never divides by zero or blows up.
+    \item \textbf{4-Hour Patch Tokenization (+ Seasonal Lookup in v2-M-S):} The 512 steps are grouped into 32 non-overlapping 4\,h patches (16 steps each). Each patch gets embeddings for variable type, relative km coordinates from the target station, time-of-day/year Fourier bands, and how long ago the last valid reading occurred. In \textbf{v2-M-S}, we add a 4-class discrete seasonal lookup (Winter, Summer, Monsoon, Post-Monsoon) costing only 2,048 extra weights (+0.04\,\%).
+    \item \textbf{2 Axial Encoder Blocks with Wind Bias:} Instead of attending across all stations $\times$ variables $\times$ patches at once, attention runs sequentially over time, then across the 20 variables (learning chemistry like O$_3$--NO$_x$), then across up to 12 nearby stations within 100\,km. Spatial attention adds a learned bias from distance ($3, 10, 40$\,km kernels), upwind alignment ($\cos\Delta\theta$), and advective travel time ($\tau_{\text{adv}}$), plus a ``spatial sink'' token so noisy neighbors can be ignored.
+    \item \textbf{Perceiver Pooler, Query Decoder, and Residual Anchor:} Each station's 640 tokens are compressed into 8 summary vectors. A 2-layer query decoder asks for any target pollutant, station, and lead up to 72\,h ahead (or past gaps for imputation). Crucially, \textbf{Residual Anchor Gating} adds the last observed reading directly to the prediction via a zero-initialized linear projection $g(\mathbf{h}) = W_g \mathbf{h} + b_g$ per 15-minute step.
+    \item \textbf{3-Gaussian Mixture Head \& Physical Bounds:} At each 15-min step, AQFM outputs 3 Gaussians (optimized with Negative Log-Likelihood + exact closed-form CRPS) and takes the median of 201 draws (67 per seed). Predicting PM$_{10}$ alongside a bounded $[0,1]$ PM$_{2.5}$ share guarantees $\widehat{\mathrm{PM}}_{2.5} \le \widehat{\mathrm{PM}}_{10}$ automatically.
+\end{enumerate}
+
+\subsection{Table 3: Model Settings, Training Cost, and Single-Input Inference Latency}
+
+\textbf{What this table shows:} Table~\ref{tab:rep_settings} summarizes the exact architecture and runtime of our primary model (\textbf{v2-M}) and seasonal variant (\textbf{v2-M-S}), including both GPU batch/unbatched speeds (RTX 4000 Ada) and single-input CPU latency measured directly with \texttt{torch.inference\_mode()}.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Configuration, training cost, and inference latency of AQFM v2-M and v2-M-S.}
+\label{tab:rep_settings}
+\begin{tabularx}{\textwidth}{p{0.34\textwidth}p{0.62\textwidth}}
+\toprule
+\textbf{Component / Metric} & \textbf{Exact Value} \\
+\midrule
+Input window & 128\,h past (512 steps = 32 patches $\times$ 16 steps); anchor + up to 11 neighbors within 100\,km; 20 channels \\
+Forecast horizon & 72\,h ahead (288 steps = 18 patches $\times$ 16 steps) \\
+Model dimensions (v2-M / v2-M-S) & $d_{\text{model}} = 256$, 8 heads, $d_{\text{ff}} = 512$, 2 axial encoder blocks, 2 decoder layers, 8 latents/station \\
+Parameter counts & \textbf{v2-M:} 4,572,219 $\cdot$ \textbf{v2-M-S:} 4,574,267 (+2,048) $\cdot$ \textbf{v2:} 1,172,271 $\cdot$ \textbf{v1 (legacy):} 23,801,736 \\
+Targets & PM$_{10}$, PM$_{\text{FRAC}}$ (gives PM$_{2.5}$), NO$_x$, NO$_2$ (direct), O$_3$, SO$_2$, CO, NH$_3$ \\
+Loss & $\mathcal{L}_{\mathrm{NLL}} + 0.5\,\mathcal{L}_{\mathrm{CRPS}} + 0.25\,\mathcal{L}_{\mathrm{CRPS, rebuilt}}$; 200 MC draws (median = point forecast) \\
+Training recipe & AdamW, $\text{lr} = 3\times 10^{-4}$, 2,000-step warmup, cosine decay, wd 0.05, dropout 0.3, batch 8, max 12,000 steps \\
+Training wall time (RTX 4000 Ada) & v2-M: $\sim 30.0$\,min/seed ($0.150$\,s/step); v2-M-S: $32.3$\,min with met / $30.7$\,min no met; v1: 51--58\,min \\
+GPU inference (RTX 4000 Ada, 72\,h, 200 draws) & \textbf{3.1\,ms/window} batched (320 windows/s); \textbf{12.4\,ms} unbatched ($B=1$); \textbf{9.4\,ms} for 3-seed ensemble ($<0.12$\,s for all 37 stations) \\
+CPU inference (measured, $B=1$, single seed) & \textbf{379.6\,ms} for 1 input $\to$ 1 query ($Q=1$); \textbf{417.6\,ms} for 1 input $\to$ full 72\,h all targets + 200 MC draws ($Q=144$); +$\sim 4$\,ms data slice \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{plainnote}{Understanding single-input, single-output latency}
+Notice why asking for \emph{1 output} ($Q=1$: one pollutant at one 4\,h block, 379.6\,ms on CPU) takes almost the same time as asking for \emph{all 8 target channels across all 72\,h + 200 draws} (417.6\,ms on CPU): the axial encoder processes the full 12-station $\times$ 20-channel $\times$ 32-patch context tensor once, which accounts for $\sim 91\,\%$ of the work. Once encoded, decoding 144 queries in parallel costs almost nothing extra.
+\end{plainnote}
+
+\subsection{Table 4: Architectural Upgrades from Legacy v1 to City-Agnostic v2 / v2-M / v2-M-S}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Summary of architectural changes (A1--A10) enabling cross-city portability and seasonal adaptation.}
+\label{tab:rep_v2changes}
+\begin{tabularx}{\textwidth}{p{0.06\textwidth}p{0.90\textwidth}}
+\toprule
+\textbf{ID} & \textbf{Upgrade Description and Why We Added It} \\
+\midrule
+A1 & Coordinates shifted to km east/north from the anchor station (scaled by 25\,km) instead of fixed Delhi coordinates, so any city fits inside the same input range. \\
+A2 & Neighbor set capped at 100\,km radius; empty slots are padded and masked across every attention layer. \\
+A3 & Added a learnable ``spatial sink'' token in spatial attention so isolated stations can ignore noisy neighbors. \\
+A4 & Replaced single fixed 25\,km kernel with learnable multi-scale distance kernels initialized at 3, 10, and 40\,km. \\
+A5 & Injected advective travel time ($\tau_{\text{adv}}$ along wind vector) and 1-patch lookback lag into spatial attention bias. \\
+A6 & Added 5 local station-density features (nearest/mean neighbor distance, shares within 5 and 20\,km, active fraction). \\
+A7 & Training-time neighbor dropout: hides 30--70\,\% of neighbors in 30\,\% of samples to tolerate sparse networks. \\
+A8 & Saved training meteorological scaling stats inside checkpoints for zero-shot/transfer evaluation in new cities. \\
+A9 & Multi-city training samples uniformly per city so larger networks (Delhi) do not drown smaller ones (Mumbai). \\
+A10 & Discrete 4-regime seasonal embeddings ($\mathbf{e}_{\text{season}}, \mathbf{q}_{\text{season}} \in \mathbb{R}^{4 \times d}$) conditioned on origin month (\textbf{v2-M-S}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =========================================================================
+% SECTION 4
+% =========================================================================
+\section{Main Forecasting Results on Delhi (Held-Out 2025 Test Year)}
+
+\noindent\textbf{How every comparison was run:} Every model issues one forecast per station per day at 00:00 IST using strictly past observations. Scores at 1\,h, 6\,h, 24\,h, and 72\,h are evaluated at 00:45, 05:45, and 23:45 on Day 1 and Day 3 (matching interval-start stamping). To guarantee complete fairness, Tables~\ref{tab:rep_delhi}, \ref{tab:rep_sig}, and \ref{tab:rep_deep} compare models on \textbf{strictly identical valid forecast points} ($10,297$ to $12,607$ points across 362 days). Statistical significance uses a two-sided Diebold--Mariano (DM) test on daily mean error differences with Newey--West lag-7 autocorrelation correction, plus Benjamini--Hochberg False Discovery Rate (FDR) control ($q=0.05$) across all 40 tests.
+
+\subsection{Table 5: Main Delhi 2025 Accuracy Across All Five Pollutants}
+
+\textbf{What this table tests:} This is the headline comparison of our primary 3-seed ensemble (\textbf{AQFM v2-M}, direct NO$_2$) against fair input-aligned XGBoost, the older as-published XGBoost, Persistence, and (for NO$_2$) our earlier stoichiometric model. Bold shows the lowest MAE in each row block and horizon column; $^*$ marks statistically significant differences from AQFM ($p < 0.05$).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test: Mean Absolute Error (MAE) on strictly identical forecasts (\textmu g/m$^3$; NO$_x$ in ppb). $^*$: significantly different from AQFM (Diebold--Mariano, unadjusted $p < 0.05$). Bold: lowest error per block/column.}
+\label{tab:rep_delhi}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrr}
+\toprule
+ & & \multicolumn{4}{c}{\textbf{With Future ERA5 Weather}} & \multicolumn{4}{c}{\textbf{No Future Weather (Operational)}} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-10}
+Pollutant & Model & 1\,h & 6\,h & 24\,h & 72\,h & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+PM$_{2.5}$ & AQFM v2-M & 15.80 & 27.79 & \textbf{32.17} & \textbf{36.33} & 15.86 & \textbf{27.81} & \textbf{37.67} & \textbf{42.15} \\
+ & XGBoost (input-aligned) & \textbf{15.49} & \textbf{27.69} & 33.23 & 36.61 & \textbf{15.68} & 29.19$^{*}$ & 38.07 & 43.56 \\
+ & XGBoost (as published) & 17.97$^{*}$ & 28.62 & 33.43 & 36.53 & 18.23$^{*}$ & 30.01$^{*}$ & 38.39 & 43.79 \\
+ & Persistence & 15.90 & 35.58$^{*}$ & 43.84$^{*}$ & 54.62$^{*}$ & 15.90 & 35.58$^{*}$ & 43.84$^{*}$ & 54.62$^{*}$ \\
+\midrule
+PM$_{10}$ & AQFM v2-M & \textbf{29.00} & \textbf{45.73} & \textbf{59.03} & \textbf{65.51} & \textbf{28.72} & \textbf{46.37} & \textbf{72.27} & \textbf{80.63} \\
+ & XGBoost (input-aligned) & 29.34 & 45.85 & 60.93 & 67.07 & 29.75 & 48.17$^{*}$ & 72.73 & 83.48 \\
+ & XGBoost (as published) & 34.32$^{*}$ & 47.18 & 61.90$^{*}$ & 67.18 & 34.63$^{*}$ & 49.63$^{*}$ & 73.54 & 83.16 \\
+ & Persistence & 31.28 & 71.50$^{*}$ & 84.63$^{*}$ & 106.48$^{*}$ & 31.28 & 71.50$^{*}$ & 84.63$^{*}$ & 106.48$^{*}$ \\
+\midrule
+O$_3$ & AQFM v2-M & 5.09 & \textbf{6.51} & \textbf{8.88} & \textbf{9.64} & 5.11 & \textbf{7.07} & \textbf{9.73} & \textbf{10.62} \\
+ & XGBoost (input-aligned) & 5.19 & 6.86$^{*}$ & 9.18 & 10.08$^{*}$ & 5.22 & 7.13 & 10.16$^{*}$ & 11.23$^{*}$ \\
+ & XGBoost (as published) & 6.18$^{*}$ & 7.09$^{*}$ & 9.20$^{*}$ & 10.01$^{*}$ & 6.29$^{*}$ & 7.46$^{*}$ & 10.10$^{*}$ & 11.18$^{*}$ \\
+ & Persistence & \textbf{4.98} & 7.88$^{*}$ & 11.61$^{*}$ & 13.81$^{*}$ & \textbf{4.98} & 7.88$^{*}$ & 11.61$^{*}$ & 13.81$^{*}$ \\
+\midrule
+NO$_x$ & AQFM v2-M & 11.92 & \textbf{15.87} & \textbf{25.14} & \textbf{27.54} & \textbf{12.02} & \textbf{17.38} & \textbf{29.99} & \textbf{32.97} \\
+ & XGBoost (input-aligned) & \textbf{11.73} & 16.46$^{*}$ & 26.60$^{*}$ & 29.09$^{*}$ & \textbf{12.02} & 18.42$^{*}$ & 32.37$^{*}$ & 36.97$^{*}$ \\
+ & XGBoost (as published) & 15.08$^{*}$ & 17.24$^{*}$ & 26.55$^{*}$ & 29.33$^{*}$ & 15.54$^{*}$ & 19.26$^{*}$ & 32.37$^{*}$ & 37.05$^{*}$ \\
+ & Persistence & 12.55$^{*}$ & 25.45$^{*}$ & 36.63$^{*}$ & 44.74$^{*}$ & 12.55$^{*}$ & 25.45$^{*}$ & 36.63$^{*}$ & 44.74$^{*}$ \\
+\midrule
+NO$_2$ & AQFM v2-M & 7.73 & \textbf{9.31} & \textbf{12.87} & \textbf{14.73} & \textbf{7.68} & \textbf{9.57} & 14.23 & \textbf{16.52} \\
+ & XGBoost (input-aligned) & \textbf{7.67} & 9.65$^{*}$ & 12.94 & 15.06 & 7.74 & 9.96$^{*}$ & \textbf{14.12} & 16.78 \\
+ & XGBoost (as published) & 9.03$^{*}$ & 9.90$^{*}$ & 13.14 & 15.06 & 9.11$^{*}$ & 10.21$^{*}$ & 14.30 & 16.75 \\
+ & Persistence & 8.52$^{*}$ & 16.60$^{*}$ & 15.86$^{*}$ & 19.62$^{*}$ & 8.52$^{*}$ & 16.60$^{*}$ & 15.86$^{*}$ & 19.62$^{*}$ \\
+ & AQFM v2-M (NO$_2$ rebuilt) & 9.91$^{*}$ & 10.84$^{*}$ & 15.21$^{*}$ & 16.93$^{*}$ & 9.79$^{*}$ & 11.13$^{*}$ & 15.92$^{*}$ & 17.93$^{*}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_delhi} tells us}
+\begin{enumerate}
+    \item \textbf{At 1\,h, recency beats complexity:} AQFM, input-aligned XGBoost, and persistence are essentially tied on PM$_{2.5}$ (15.80 vs 15.49 vs 15.90). Only NO$_x$ (11.92 vs 12.55) and NO$_2$ (7.73 vs 8.52) beat persistence at 1\,h because fast morning traffic/photochemistry shifts already begin within 1 hour.
+    \item \textbf{At 6\,h without weather, AQFM takes over:} AQFM significantly beats fair XGBoost on PM$_{2.5}$ (27.81 vs 29.19, $p=0.008$), PM$_{10}$ (46.37 vs 48.17, $p=0.049$), NO$_x$ (17.38 vs 18.42, $p<0.001$), and NO$_2$ (9.57 vs 9.96, $p<0.001$).
+    \item \textbf{On reactive gases (O$_3$, NO$_x$, NO$_2$), AQFM consistently outperforms XGBoost:} Cross-channel attention models the coupled $\mathrm{NO} + \mathrm{O}_3 \rightarrow \mathrm{NO}_2 + \mathrm{O}_2$ reaction across future hours, whereas independent XGBoost trees cannot exchange chemical state between pollutants.
+    \item \textbf{Future weather cuts 24\,h and 72\,h error by $\sim 15\text{--}19\,\%$:} Knowing true ERA5 meteorology drops 24\,h PM$_{2.5}$ MAE from 37.67 to 32.17\,\textmu g/m$^3$ and PM$_{10}$ MAE from 72.27 to 59.03\,\textmu g/m$^3$.
+\end{enumerate}
+\end{plainnote}
+
+\subsection{Table 6: All 40 Head-to-Head Statistical Tests Against Fair XGBoost}
+
+\textbf{What this table tests:} Running 40 separate statistical tests raises the risk of false positives by chance. Table~\ref{tab:rep_sig} shows the exact raw $p$-value for every single pollutant $\times$ weather $\times$ lead comparison against input-aligned XGBoost, plus whether it survives Benjamini--Hochberg FDR ($q=0.05$) and Holm--Bonferroni FWER ($\alpha=0.05$).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Full 40-comparison significance grid (AQFM v2-M vs input-aligned XGBoost), plus 1\,h Persistence comparison. Light green: raw $p < 0.05$ (14/40). Dark green + $^{\dagger}$: survives Benjamini--Hochberg FDR at $q=0.05$ (11/40). $^{\ddagger}$: also survives Holm--Bonferroni FWER (6/40). Zero cells show XGBoost significantly better than AQFM.}
+\label{tab:rep_sig}
+\begin{tabularx}{\textwidth}{llXXXXX}
+\toprule
+\textbf{Pollutant} & \textbf{Weather} & \textbf{vs XGB 1\,h} & \textbf{vs XGB 6\,h} & \textbf{vs XGB 24\,h} & \textbf{vs XGB 72\,h} & \textbf{vs Persist. 1\,h} \\
+\midrule
+PM$_{2.5}$ & With ERA5 & 15.80 vs 15.49 \newline $p=0.274$ & 27.79 vs 27.69 \newline $p=0.973$ & 32.17 vs 33.23 \newline $p=0.193$ & 36.33 vs 36.61 \newline $p=0.827$ & 15.80 vs 15.90 \newline $p=0.852$ \\
+ & No weather & 15.86 vs 15.68 \newline $p=0.489$ & \cellcolor{bhbg}\textbf{27.81 vs 29.19}$^{\dagger}$ \newline $p=0.008$ ($p_{\text{FDR}}=0.028$) & 37.67 vs 38.07 \newline $p=0.637$ & 42.15 vs 43.56 \newline $p=0.274$ & 15.86 vs 15.90 \newline $p=0.783$ \\
+\midrule
+PM$_{10}$ & With ERA5 & 29.00 vs 29.34 \newline $p=0.436$ & 45.73 vs 45.85 \newline $p=0.900$ & 59.03 vs 60.93 \newline $p=0.095$ & 65.51 vs 67.07 \newline $p=0.519$ & 29.00 vs 31.28 \newline $p=0.314$ \\
+ & No weather & 28.72 vs 29.75 \newline $p=0.180$ & \cellcolor{winbg}\textbf{46.37 vs 48.17} \newline $p=0.049$ ($p_{\text{FDR}}=0.139$) & 72.27 vs 72.73 \newline $p=0.654$ & 80.63 vs 83.48 \newline $p=0.135$ & 28.72 vs 31.28 \newline $p=0.328$ \\
+\midrule
+O$_3$ & With ERA5 & 5.09 vs 5.19 \newline $p=0.057$ & \cellcolor{bhbg}\textbf{6.51 vs 6.86}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.006$) & 8.88 vs 9.18 \newline $p=0.052$ & \cellcolor{bhbg}\textbf{9.64 vs 10.08}$^{\dagger}$ \newline $p=0.002$ ($p_{\text{FDR}}=0.011$) & 5.09 vs 4.98 \newline $p=0.124$ \\
+ & No weather & 5.11 vs 5.22 \newline $p=0.222$ & 7.07 vs 7.13 \newline $p=0.681$ & \cellcolor{bhbg}\textbf{9.73 vs 10.16}$^{\dagger}$ \newline $p=0.002$ ($p_{\text{FDR}}=0.011$) & \cellcolor{bhbg}\textbf{10.62 vs 11.23}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.001$) & 5.11 vs 4.98 \newline $p=0.285$ \\
+\midrule
+NO$_x$ & With ERA5 & 11.92 vs 11.73 \newline $p=0.059$ & \cellcolor{winbg}\textbf{15.87 vs 16.46} \newline $p=0.020$ ($p_{\text{FDR}}=0.060$) & \cellcolor{bhbg}\textbf{25.14 vs 26.60}$^{\dagger}$ \newline $p=0.002$ ($p_{\text{FDR}}=0.011$) & \cellcolor{winbg}\textbf{27.54 vs 29.09} \newline $p=0.016$ ($p_{\text{FDR}}=0.053$) & \cellcolor{bhbg}\textbf{11.92 vs 12.55}$^{\dagger\ddagger}$ \newline $p<0.001$ \\
+ & No weather & 12.02 vs 12.02 \newline $p=0.913$ & \cellcolor{bhbg}\textbf{17.38 vs 18.42}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.003$) & \cellcolor{bhbg}\textbf{29.99 vs 32.37}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.001$) & \cellcolor{bhbg}\textbf{32.97 vs 36.97}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.001$) & \cellcolor{bhbg}\textbf{12.02 vs 12.55}$^{\dagger\ddagger}$ \newline $p<0.001$ \\
+\midrule
+NO$_2$ & With ERA5 & 7.73 vs 7.67 \newline $p=0.216$ & \cellcolor{bhbg}\textbf{9.31 vs 9.65}$^{\dagger}$ \newline $p=0.003$ ($p_{\text{FDR}}=0.014$) & 12.87 vs 12.94 \newline $p=0.696$ & 14.73 vs 15.06 \newline $p=0.130$ & \cellcolor{bhbg}\textbf{7.73 vs 8.52}$^{\dagger\ddagger}$ \newline $p<0.001$ \\
+ & No weather & 7.68 vs 7.74 \newline $p=0.258$ & \cellcolor{bhbg}\textbf{9.57 vs 9.96}$^{\dagger\ddagger}$ \newline $p<0.001$ ($p_{\text{FDR}}=0.002$) & 14.23 vs 14.12 \newline $p=0.506$ & 16.52 vs 16.78 \newline $p=0.247$ & \cellcolor{bhbg}\textbf{7.68 vs 8.52}$^{\dagger\ddagger}$ \newline $p<0.001$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_sig} tells us}
+Out of 40 tests against input-aligned XGBoost, AQFM wins 14 at raw $p < 0.05$, keeps 11 after strict BH-FDR correction ($q=0.05$), keeps 6 even under conservative Holm--Bonferroni FWER, and \textbf{never loses a single cell significantly}. Note also a subtle statistical detail on 1\,h PM$_{10}$ vs Persistence: bootstrap intervals suggest 1.42--3.08\,\textmu g/m$^3$ lower error for AQFM, yet the daily-weighted DM test gives $p=0.314$ because one extreme day (15 May 2025) had only 3 valid 1\,h readings near 1,000\,\textmu g/m$^3$. We follow our pre-specified DM rule and treat that 1\,h comparison as non-significant.
+\end{plainnote}
+
+\subsection{Table 7: Deep-Learning Baselines Without Future Weather}
+
+\textbf{What this table tests:} How does AQFM compare against modern deep time-series and graph baselines when none of them receive future weather? We trained \textbf{PatchTST} (3 seeds) and our re-implementation of \textbf{E-STGCN} (3 seeds) on the exact same windows and validation budget, and evaluated zero-shot \textbf{IBM TTM} on identical test points.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test without future weather: AQFM v2-M vs three deep-learning baselines on identical forecast origins (MAE in \textmu g/m$^3$). $^*$: significantly worse than AQFM (Diebold--Mariano, $p < 0.05$).}
+\label{tab:rep_deep}
+\begin{tabular}{llrrrrr}
+\toprule
+Pollutant & Lead & \textbf{AQFM v2-M} & PatchTST (3-seed) & E-STGCN (3-seed) & IBM TTM (zero-shot) & Matched Points \\
+\midrule
+PM$_{2.5}$ & 1\,h & \textbf{15.86} & 16.26 & 16.37 & 20.95$^{*}$ & 12,210 \\
+ & 6\,h & \textbf{27.81} & 28.04 & 30.91$^{*}$ & 32.13$^{*}$ & 11,998 \\
+ & 24\,h & \textbf{37.67} & 37.75 & 38.64 & 39.16 & 10,309 \\
+ & 72\,h & \textbf{42.14} & 43.31 & 44.62$^{*}$ & 42.75 & 10,306 \\
+\midrule
+PM$_{10}$ & 1\,h & \textbf{28.72} & 30.58$^{*}$ & 30.64$^{*}$ & 38.96$^{*}$ & 12,528 \\
+ & 6\,h & \textbf{46.38} & 47.49 & 50.71$^{*}$ & 53.10$^{*}$ & 12,341 \\
+ & 24\,h & \textbf{72.26} & 73.88 & 72.58 & 75.09$^{*}$ & 10,634 \\
+ & 72\,h & \textbf{80.59} & 84.44$^{*}$ & 84.47$^{*}$ & 82.51 & 10,633 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{../paper/figures/fig_lead.pdf}
+\caption{\textbf{Error growth by lead time (Delhi 2025).} PM$_{2.5}$ (top) and PM$_{10}$ (bottom) MAE from 1\,h to 72\,h with future ERA5 weather (left) and without future weather (right). Persistence deteriorates steeply past 1\,h, while AQFM v2-M tracks or beats every baseline across all leads.}
+\label{fig:lead}
+\end{figure}
+
+\begin{plainnote}{What Table~\ref{tab:rep_deep} and Figure~\ref{fig:lead} tell us}
+AQFM achieves the lowest MAE in \textbf{all 8 rows} of Table~\ref{tab:rep_deep}, winning with statistical significance in \textbf{12 of 24 comparisons} (2 vs PatchTST, 5 vs E-STGCN, 5 vs TTM) and losing zero. PatchTST ties AQFM closely on PM$_{2.5}$ (37.75 vs 37.67 at 24\,h), confirming that once future weather is withheld, all models hit a similar particulate ceiling, whereas AQFM's joint PM$_{10}$/PM$_{2.5}$ modeling gives clearer gains on PM$_{10}$ (winning at 1\,h and 72\,h against PatchTST).
+\end{plainnote}
+
+\subsection{Table 8: RMSE and Normalized RMSE (Sensitivity to Large Spikes)}
+
+\textbf{What this table tests:} MAE treats every error linearly, whereas RMSE squares errors and heavily penalizes big misses during pollution spikes. Dividing 24\,h RMSE by each pollutant's 2025 test standard deviation gives $\mathrm{NRMSE}_{24}$, letting us compare predictability across pollutants on different scales.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test: RMSE (\textmu g/m$^3$; NO$_x$ in ppb) and $\mathrm{NRMSE}_{24} = \mathrm{RMSE}_{24}/\mathrm{SD}_{\text{test}}$. Test SDs: 91.82 (PM$_{2.5}$), 137.32 (PM$_{10}$), 42.13 (O$_3$), 49.27 (NO$_x$), 34.18 (NO$_2$).}
+\label{tab:rep_rmse}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrrr}
+\toprule
+ & & \multicolumn{5}{c}{\textbf{With Future ERA5 Weather}} & \multicolumn{5}{c}{\textbf{No Future Weather}} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-12}
+Pollutant & Model & 1\,h & 6\,h & 24\,h & 72\,h & NRMSE$_{24}$ & 1\,h & 6\,h & 24\,h & 72\,h & NRMSE$_{24}$ \\
+\midrule
+PM$_{2.5}$ & AQFM v2-M & 33.71 & 47.04 & \textbf{55.07} & 62.73 & \textbf{0.600} & 34.35 & 47.56 & 63.64 & 70.95 & 0.693 \\
+ & AQFM v2-M-S (Seasonal) & 33.85 & 47.07 & 55.36 & 63.02 & 0.603 & 34.49 & 47.69 & \textbf{63.13} & \textbf{70.81} & \textbf{0.688} \\
+ & XGBoost (published lags) & 35.14 & \textbf{46.19} & 57.54 & \textbf{62.07} & 0.627 & 35.26 & 48.67 & 66.00 & 72.64 & 0.719 \\
+ & Persistence & \textbf{29.85} & 60.85 & 75.85 & 92.13 & 0.826 & \textbf{29.85} & 60.85 & 75.85 & 92.13 & 0.826 \\
+ & PatchTST & --- & --- & --- & --- & --- & 33.82 & \textbf{47.31} & 64.39 & 72.36 & 0.701 \\
+ & E-STGCN & --- & --- & --- & --- & --- & 29.99 & 48.62 & 63.61 & 72.24 & 0.693 \\
+ & IBM TTM & --- & --- & --- & --- & --- & 38.23 & 51.56 & 65.93 & 71.17 & 0.718 \\
+\midrule
+PM$_{10}$ & AQFM v2-M & \textbf{49.50} & \textbf{69.87} & \textbf{84.82} & \textbf{94.22} & \textbf{0.618} & 49.45 & \textbf{70.99} & 103.30 & \textbf{113.44} & 0.752 \\
+ & AQFM v2-M-S (Seasonal) & 49.52 & 69.96 & 85.59 & 94.85 & 0.623 & \textbf{49.36} & 71.12 & 103.34 & 114.13 & 0.753 \\
+ & XGBoost (published lags) & 57.59 & 72.89 & 88.86 & 96.27 & 0.647 & 58.46 & 75.39 & 105.49 & 116.23 & 0.768 \\
+ & Persistence & 52.39 & 106.03 & 124.50 & 150.90 & 0.907 & 52.39 & 106.03 & 124.50 & 150.90 & 0.907 \\
+ & PatchTST & --- & --- & --- & --- & --- & 52.03 & 71.79 & 105.83 & 117.81 & 0.771 \\
+ & E-STGCN & --- & --- & --- & --- & --- & 50.49 & 72.84 & \textbf{102.94} & 116.16 & \textbf{0.750} \\
+ & IBM TTM & --- & --- & --- & --- & --- & 60.12 & 77.76 & 106.09 & 114.59 & 0.773 \\
+\midrule
+O$_3$ & AQFM v2-M & 12.15 & \textbf{13.00} & 16.78 & \textbf{17.58} & 0.398 & 12.15 & 14.16 & 18.22 & 19.20 & 0.433 \\
+ & AQFM v2-M-S (Seasonal) & \textbf{12.10} & 13.04 & \textbf{16.72} & 17.60 & \textbf{0.397} & \textbf{12.14} & \textbf{14.00} & \textbf{18.15} & \textbf{19.11} & \textbf{0.431} \\
+\midrule
+NO$_x$ & AQFM v2-M & \textbf{22.79} & \textbf{31.27} & \textbf{44.38} & \textbf{49.38} & \textbf{0.901} & \textbf{23.05} & 34.47 & \textbf{53.12} & \textbf{58.32} & \textbf{1.078} \\
+ & AQFM v2-M-S (Seasonal) & 22.81 & 31.75 & 44.58 & 49.67 & 0.905 & 23.06 & \textbf{34.46} & 53.57 & 58.91 & 1.087 \\
+\midrule
+NO$_2$ & AQFM v2-M & 13.71 & \textbf{16.57} & \textbf{19.15} & \textbf{21.85} & \textbf{0.560} & \textbf{13.79} & \textbf{16.91} & \textbf{21.08} & \textbf{24.10} & \textbf{0.617} \\
+ & AQFM v2-M-S (Seasonal) & \textbf{13.69} & 16.63 & 19.27 & 21.86 & 0.564 & 13.82 & 17.02 & 21.10 & 24.16 & 0.617 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_rmse} tells us}
+Two insights stand out when moving from MAE to RMSE: first, AQFM cuts 1\,h PM$_{10}$ RMSE by over 8\,\textmu g/m$^3$ compared to XGBoost (49.50 vs 57.59 with weather; 49.45 vs 58.46 without) and beats XGBoost at 24\,h PM$_{2.5}$ (55.07 vs 57.54). Second, $\mathrm{NRMSE}_{24}$ measures intrinsic physical predictability: sunlight-driven O$_3$ is the easiest to predict ($\mathrm{NRMSE}_{24}=0.398$), particles sit in the middle ($0.600\text{--}0.618$), and hyper-local roadway NO$_x$ is the noisiest ($0.901$, rising to $1.078$ without wind/BLH).
+\end{plainnote}
+
+\subsection{Table 9: Single-Seed Spread vs 3-Seed Ensemble Consistency}
+
+\textbf{What this table tests:} Deep learning models vary with random initialization. Table~\ref{tab:rep_seeds} checks how consistent individual seeds (0, 1, 2) are and how much pooling 3 seeds into one mixture helps.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test: 3-seed ensemble MAE vs mean $\pm$ std of the 3 single seeds (AQFM v2-M, direct NO$_2$; plus v2-M-S PM$_{2.5}$ no-weather row for seed-stability comparison).}
+\label{tab:rep_seeds}
+\begin{tabular}{llrrrr}
+\toprule
+Pollutant & Configuration & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+PM$_{2.5}$ & v2-M with ERA5, ensemble / single mean $\pm$ std & 15.80 / 16.36 $\pm$ 0.71 & 27.79 / 28.07 $\pm$ 0.07 & 32.17 / 32.86 $\pm$ 1.37 & 36.33 / 37.22 $\pm$ 1.39 \\
+ & v2-M no weather, ensemble / single mean $\pm$ std & 15.86 / 15.97 $\pm$ 0.06 & 27.81 / 28.04 $\pm$ 0.48 & 37.67 / 37.98 $\pm$ 0.45 & 42.14 / 42.55 $\pm$ 0.43 \\
+ & v2-M-S no weather, ensemble / single mean $\pm$ std & 15.85 / 15.93 $\pm$ 0.10 & 27.88 / 28.08 $\pm$ 0.07 & 37.63 / 37.79 $\pm$ 0.13 & 42.40 / 42.53 $\pm$ 0.10 \\
+\midrule
+PM$_{10}$ & v2-M with ERA5, ensemble / single mean $\pm$ std & 29.00 / 29.41 $\pm$ 0.97 & 45.74 / 46.22 $\pm$ 0.61 & 59.03 / 60.40 $\pm$ 2.73 & 65.49 / 67.33 $\pm$ 3.04 \\
+ & v2-M no weather, ensemble / single mean $\pm$ std & 28.72 / 28.80 $\pm$ 0.15 & 46.38 / 46.67 $\pm$ 0.45 & 72.26 / 72.73 $\pm$ 0.54 & 80.59 / 81.20 $\pm$ 0.39 \\
+\midrule
+O$_3$ & v2-M with ERA5, ensemble / single mean $\pm$ std & 5.09 / 5.15 $\pm$ 0.16 & 6.51 / 6.55 $\pm$ 0.08 & 8.88 / 8.95 $\pm$ 0.10 & 9.63 / 9.72 $\pm$ 0.09 \\
+ & v2-M no weather, ensemble / single mean $\pm$ std & 5.11 / 5.13 $\pm$ 0.07 & 7.07 / 7.08 $\pm$ 0.03 & 9.72 / 9.74 $\pm$ 0.02 & 10.61 / 10.62 $\pm$ 0.01 \\
+\midrule
+NO$_x$ & v2-M with ERA5, ensemble / single mean $\pm$ std & 11.92 / 12.00 $\pm$ 0.23 & 15.87 / 16.05 $\pm$ 0.25 & 25.14 / 25.95 $\pm$ 1.91 & 27.55 / 28.12 $\pm$ 1.33 \\
+ & v2-M no weather, ensemble / single mean $\pm$ std & 12.02 / 12.06 $\pm$ 0.05 & 17.38 / 17.50 $\pm$ 0.10 & 29.99 / 30.27 $\pm$ 0.20 & 32.96 / 33.11 $\pm$ 0.35 \\
+\midrule
+NO$_2$ & v2-M with ERA5, ensemble / single mean $\pm$ std & 7.73 / 7.77 $\pm$ 0.09 & 9.31 / 9.40 $\pm$ 0.05 & 12.88 / 13.10 $\pm$ 0.20 & 14.74 / 14.94 $\pm$ 0.18 \\
+ & v2-M no weather, ensemble / single mean $\pm$ std & 7.68 / 7.70 $\pm$ 0.01 & 9.57 / 9.59 $\pm$ 0.03 & 14.24 / 14.33 $\pm$ 0.06 & 16.52 / 16.56 $\pm$ 0.04 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_seeds} tells us}
+In every single row, the 3-seed ensemble beats the average single seed (e.g., 24\,h PM$_{10}$ drops from 60.40 to 59.03\,\textmu g/m$^3$). Also notice how discrete seasonal conditioning in \textbf{v2-M-S} tightens convergence when future weather is absent: single-seed std on 24\,h PM$_{2.5}$ shrinks by more than 3$\times$ (from 0.45 down to 0.13\,\textmu g/m$^3$).
+\end{plainnote}
+
+% =========================================================================
+% SECTION 5
+% =========================================================================
+\section{The \texorpdfstring{NO$_2$}{NO2} Instrument Diagnostic: Why Direct Prediction Fixed an Apparent Weakness}
+
+\textbf{What we noticed and investigated:} In our earlier v2-M runs, AQFM beat XGBoost on NO$_x$ and O$_3$, yet lost badly on NO$_2$ (Table~\ref{tab:rep_delhi}: 24\,h MAE 15.21 vs XGBoost 12.94). That made no chemical sense until we audited the raw CPCB data. Earlier AQFM reconstructed NO$_2$ stoichiometrically from predicted NO$_x$ and the NO fraction ($\mathrm{NO}_2 = \mathrm{NO}_x - \mathrm{NO}$ in ppb). However, field chemiluminescence analyzers with heated molybdenum converters suffer documented positive interference---reducing PAN and HNO$_3$ to NO---and station calibration shifts. Across 2018--2023, $\mathrm{NO} + \mathrm{NO}_2 = \mathrm{NO}_x$ (within 10\,\%) held in only \textbf{57.6\,\%} of observed NO$_2$ readings, and at 9 stations in $\le 9.2\,\%$ of readings (60.0\,\% across 2018--2024; with 3 sites jumping from NO$_2$/NO$_x = 0.26\text{--}0.30$ in 2018--2024 to $0.69\text{--}0.76$ in 2025).
+
+\subsection{Table 10: Rebuilt \texorpdfstring{NO$_2$}{NO2} vs Direct \texorpdfstring{NO$_2$}{NO2} Across Non-Conserving and Normal Stations}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Diagnostic split on Delhi 2025 test (\textmu g/m$^3$ with future weather): 10 non-conserving stations vs the other 27 stations, plus check confirming the other 4 pollutants remained unchanged.}
+\label{tab:rep_no2}
+\begin{tabular}{llrrrr}
+\toprule
+Subset & Model / Pollutant & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+10 Non-Conserving Stations & Old AQFM (NO$_2$ rebuilt from NO$_x$) & 14.67 & 13.54 & 19.21 & 21.07 \\
+ & \textbf{New AQFM (NO$_2$ predicted directly)} & \textbf{7.97} & \textbf{9.33} & \textbf{14.57} & \textbf{17.21} \\
+ & Fair XGBoost baseline & 9.24 & 10.08 & 14.75 & 17.51 \\
+\midrule
+Other 27 Stations & Old AQFM (NO$_2$ rebuilt from NO$_x$) & 8.19 & 9.88 & 13.64 & 15.32 \\
+ & \textbf{New AQFM (NO$_2$ predicted directly)} & \textbf{7.65} & \textbf{9.30} & \textbf{12.21} & \textbf{13.76} \\
+ & Fair XGBoost baseline & 8.95 & 9.84 & 12.51 & 14.11 \\
+\midrule
+Side-Effect Check (All 37) & PM$_{2.5}$: Direct vs Old v2-M & 15.80 / 15.99 & 27.79 / 27.95 & 32.17 / 32.25 & 36.33 / 36.94 \\
+ & PM$_{10}$: Direct vs Old v2-M & 29.00 / 28.94 & 45.73 / 45.79 & 59.03 / 58.73 & 65.51 / 65.84 \\
+ & O$_3$: Direct vs Old v2-M & 5.09 / 5.07 & 6.51 / 6.50 & 8.88 / 8.87 & 9.64 / 9.61 \\
+ & NO$_x$: Direct vs Old v2-M & 11.92 / 11.94 & 15.87 / 15.86 & 25.14 / 24.92 & 27.54 / 27.69 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_no2} tells us}
+Switching to direct NO$_2$ forecasting cut error across all 37 sites (overall 24\,h MAE dropped from 15.21 to 12.87\,\textmu g/m$^3$, $p < 0.001$), with the biggest drop on the 10 non-conserving stations (1\,h: 14.67 $\to$ 7.97; 24\,h: 19.21 $\to$ 14.57), while leaving PM$_{2.5}$, PM$_{10}$, O$_3$, and NO$_x$ virtually untouched.
+\end{plainnote}
+
+% =========================================================================
+% SECTION 6
+% =========================================================================
+\section{Probabilistic Calibration, AQI Bands, Seasonal v2-M-S, and Extreme Value Tails}
+
+\subsection{Table 11: Uncertainty Calibration (CRPS and \texorpdfstring{90\,\% / 95\,\%}{90\% / 95\%} Interval Coverage)}
+
+\textbf{What this table tests:} A reliable warning system needs well-calibrated confidence intervals. CRPS scores the entire predicted distribution (lower is better, in the same units as the pollutant; for a sharp distribution it sits well below MAE). Coverage checks what fraction of real observations actually fell inside AQFM's predicted 90\,\% and 95\,\% bands (ideal values: 0.900 and 0.950).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test (AQFM v2-M, direct NO$_2$, 3-seed ensemble, with future ERA5 weather): CRPS and empirical coverage of nominal 90\,\% and 95\,\% prediction intervals.}
+\label{tab:rep_uncert}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{\textbf{CRPS (Lower is Better)}} & \multicolumn{3}{c}{\textbf{90\,\% Coverage (Ideal 0.900)}} & \textbf{95\,\% Cov.} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-8}
+Pollutant & 1\,h & 24\,h & 72\,h & 1\,h & 24\,h & 72\,h & 24\,h \\
+\midrule
+PM$_{2.5}$ (\textmu g/m$^3$) & 12.02 & 23.54 & 26.57 & 0.938 & 0.913 & 0.914 & 0.955 \\
+PM$_{10}$ (\textmu g/m$^3$) & 21.43 & 42.64 & 47.20 & 0.898 & 0.891 & 0.890 & 0.939 \\
+O$_3$ (\textmu g/m$^3$) & 3.84 & 7.01 & 12.26 & 0.899 & 0.879 & 0.879 & 0.932 \\
+NO$_x$ (ppb) & 8.78 & 21.93 & 35.96 & 0.874 & 0.884 & 0.898 & 0.937 \\
+NO$_2$ (\textmu g/m$^3$) & 5.69 & 9.89 & 11.94 & 0.879 & 0.900 & 0.901 & 0.947 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_uncert} tells us (and one real flaw at 72\,h)}
+Across all five pollutants and leads, 90\,\% intervals stay closely calibrated between \textbf{0.874 and 0.938} (and 0.870--0.935 without future weather). At 1\,h and 24\,h, CRPS sits 24--28\,\% below MAE (e.g., 24\,h PM$_{2.5}$ CRPS 23.54 vs MAE 32.17). However, notice an honest failure at 72\,h on O$_3$ (CRPS 12.26 vs MAE 9.63) and NO$_x$ (CRPS 35.96 vs MAE 27.55\,ppb): because mixture component $\log\sigma_k$ is only clamped at a high ceiling ($\ln 10.0$), rare wide tail samples blow up the quadratic spread term in CRPS. Tightening the upper $\log\sigma_k$ cap at long leads is an easy future fix.
+\end{plainnote}
+
+\subsection{Table 12 \& Figure 3: Why All Models Hit an Error Wall in Very Poor and Severe Smog}
+
+\textbf{What this table tests:} Instead of looking at one yearly average MAE, Table~\ref{tab:rep_bands} groups all 10,306 matched 24\,h PM$_{2.5}$ forecasts by the observed Indian National AQI band and asks: \emph{which days actually produce the error?}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 test, 24\,h PM$_{2.5}$ with future weather on strictly identical forecasts ($n=10,306$): MAE and share of cumulative absolute error across National AQI categories.}
+\label{tab:rep_bands}
+\begin{tabular}{llrrrrrr}
+\toprule
+AQI Category & PM$_{2.5}$ (\textmu g/m$^3$) & Windows ($n$) & Forecast Share & AQFM MAE & XGBoost MAE & Persist. MAE & AQFM Error Share \\
+\midrule
+Good & 0--30 & 1,553 & 15.1\,\% & \textbf{13.22} & 18.19 & 16.74 & 6.2\,\% \\
+Satisfactory & 30--60 & 2,645 & 25.7\,\% & \textbf{13.31} & 15.05 & 20.45 & 10.6\,\% \\
+Moderate & 60--90 & 1,603 & 15.6\,\% & 22.10 & \textbf{21.72} & 28.29 & 10.7\,\% \\
+Poor & 90--120 & 1,005 & 9.8\,\% & \textbf{31.28} & 31.71 & 41.18 & 9.5\,\% \\
+Very Poor & 120--250 & 2,248 & 21.8\,\% & 43.92 & \textbf{42.83} & 60.13 & \textbf{29.8\,\%} \\
+Severe & $>250$ & 1,252 & 12.1\,\% & \textbf{88.04} & 89.02 & 119.70 & \textbf{33.2\,\%} \\
+\midrule
+\textbf{Very Poor + Severe} & $>120$ & \textbf{3,500} & \textbf{34.0\,\%} & --- & --- & --- & \textbf{63.0\,\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{../paper/figures/fig_bands.pdf}
+\caption{\textbf{Where the 24\,h PM$_{2.5}$ error lives.} (a)~MAE across National AQI bands for AQFM v2-M, input-aligned XGBoost, and Persistence. (b)~Good + Satisfactory forecasts are 40.8\,\% of the year yet only 16.8\,\% of total error; Very Poor + Severe are 34.0\,\% of the year yet drive 63.0\,\% of total error.}
+\label{fig:bands}
+\end{figure}
+
+\begin{plainnote}{What Table~\ref{tab:rep_bands} and Figure~\ref{fig:bands} tell us}
+Every model behaves similarly across bands: Very Poor and Severe hours make up 34.0\,\% of the year, yet produce \textbf{63.0\,\%} of AQFM's error (and 60.7\,\% of fair XGBoost's error). Because sudden crop-burning smoke plumes and Diwali firecrackers are absent from past monitoring curves, no purely historical model can foresee them without external fire/emission inputs.
+\end{plainnote}
+
+\subsection{Table 13: Does Explicit Seasonal Conditioning (v2-M-S) Help Peak Winter Smog?}
+
+\textbf{What this table tests:} Continuous sine/cosine time features blend seasons smoothly, whereas Delhi's air quality flips abruptly between monsoon rainout, October crop burning, and November--December thermal inversions. \textbf{AQFM v2-M-S} adds +2,048 weights for 4 discrete Indian regimes. Table~\ref{tab:rep_seasonal} compares v2-M-S against base v2-M month by month and across AQI bands.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Seasonal v2-M-S vs Base v2-M on Delhi 2025 24\,h PM$_{2.5}$ MAE (\textmu g/m$^3$). Top: monthly breakdown with future weather. Bottom: AQI category breakdown with and without future weather.}
+\label{tab:rep_seasonal}
+\begin{tabular}{llrcccc}
+\toprule
+\multicolumn{7}{l}{\textbf{(a) Monthly 24\,h PM$_{2.5}$ MAE (With Future ERA5 Weather)}} \\
+Month & Regime & Windows ($n$) & AQFM v2-M-S & Base v2-M & $\Delta$ (v2-M-S $-$ Base) & XGBoost (Weather) \\
+\midrule
+Jan & Winter & 917 & 56.94 & 56.34 & $+0.60$ & 59.20 \\
+Feb & Winter & 833 & 26.42 & 26.04 & $+0.38$ & 31.49 \\
+Mar & Summer & 902 & 23.86 & 22.33 & $+1.53$ & 24.58 \\
+Apr & Summer & 859 & 23.74 & 23.78 & $-0.04$ & 26.33 \\
+May & Summer & 880 & 28.92 & 28.02 & $+0.90$ & 29.33 \\
+Jun & Monsoon & 829 & 16.00 & 16.13 & $-0.13$ & 16.15 \\
+Jul & Monsoon & 848 & 13.25 & 13.44 & $-0.19$ & 13.70 \\
+Aug & Monsoon & 850 & 12.59 & 12.69 & $-0.10$ & 13.01 \\
+Sep & Monsoon & 792 & 13.43 & 13.87 & $-0.44$ & 16.10 \\
+Oct & Post-Monsoon & 900 & 49.01 & 47.96 & $+1.05$ & 49.38 \\
+\textbf{Nov} & \textbf{Post-Monsoon (Peak Smog)} & \textbf{887} & \textbf{58.53} & 60.88 & \textbf{$-$2.35} & 52.27 \\
+\textbf{Dec} & \textbf{Winter (Peak Smog)} & \textbf{809} & \textbf{60.05} & 60.89 & \textbf{$-$0.84} & 66.46 \\
+\midrule
+\multicolumn{7}{l}{\textbf{(b) AQI Category 24\,h PM$_{2.5}$ MAE (Both Weather Settings)}} \\
+Category & Range (\textmu g/m$^3$) & Windows ($n$) & v2-M-S (Met) & v2-M (Met) & v2-M-S (No Met) & v2-M (No Met) \\
+\midrule
+Good & 0--30 & 1,553 & \textbf{13.00} & 13.22 & 16.46 & 16.40 \\
+Satisfactory & 30--60 & 2,645 & 13.92 & 13.31 & 16.88 & 16.43 \\
+Moderate & 60--90 & 1,603 & 23.01 & 22.10 & 24.72 & 23.81 \\
+Poor & 90--120 & 1,005 & 31.76 & 31.28 & 37.34 & 36.97 \\
+\textbf{Very Poor} & 120--250 & \textbf{2,248} & \textbf{41.89} & 43.92 (\textbf{$-$2.03}) & 49.42 & 49.39 \\
+\textbf{Severe} & $>250$ & \textbf{1,252} & 89.51 & 88.04 & \textbf{103.31} & 106.24 (\textbf{$-$2.93}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_seasonal} tells us}
+Overall yearly MAE is statistically neutral (32.22 vs 32.17 with weather, $p=0.821$; 37.63 vs 37.67 without, $p=0.884$). Where v2-M-S shines is peak winter smog: it cuts November error by \textbf{2.35\,\textmu g/m$^3$}, December by \textbf{0.84\,\textmu g/m$^3$}, Very Poor band error by \textbf{2.03\,\textmu g/m$^3$}, and Severe no-weather error by \textbf{2.93\,\textmu g/m$^3$}. The small trade-offs in March ($+1.53$) and October ($+1.05$) happen because October mixes clean early weeks with late-October Diwali/stubble plumes that a static calendar month cannot anticipate.
+\end{plainnote}
+
+\subsection{Table 14: Extreme Value Theory (POT/GPD), Tail Bias, and Worst Error Episodes}
+
+\textbf{What this table tests:} Using \texttt{scripts/extreme\_value\_analysis.py} on \texttt{v2-M-S} forecasts, we measured what happens in the worst 10\,\%, 5\,\%, and 1\,\% of pollution events, fitted a Generalized Pareto Distribution (GPD) to the top 5\,\% of absolute errors, checked binary exceedance alarms, and inspected the 5 worst individual predictions.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Extreme value diagnostics on AQFM v2-M-S (Delhi 2025 test, with future weather).}
+\label{tab:rep_extreme}
+\begin{tabularx}{\textwidth}{p{0.27\textwidth}p{0.69\textwidth}}
+\toprule
+\textbf{Diagnostic Aspect} & \textbf{Observed Values (PM$_{2.5}$ 24\,h unless noted)} \\
+\midrule
+Conditioned Tail Errors & Above $p_{90}$ ($\ge 268.8$\,\textmu g/m$^3$, $n=1,031$): MAE 96.61, RMSE 136.19, Bias \textbf{$-$53.99} \\
+ & Above $p_{95}$ ($\ge 341.0$\,\textmu g/m$^3$, $n=517$): MAE 123.26, RMSE 171.38, Bias \textbf{$-$93.94} \\
+ & Above $p_{99}$ ($\ge 498.9$\,\textmu g/m$^3$, $n=104$): MAE 230.56, Bias \textbf{$-$226.60} \\
+\midrule
+POT / GPD Tail Fit & Threshold $u = 107.59$\,\textmu g/m$^3$ ($n_{\text{exc}}=516$): Shape $\boldsymbol{\xi = 0.2593}$ (heavy-tailed Fr\'echet), Scale $\sigma = 49.73$\,\textmu g/m$^3$; Return errors: $T_{100}=548.83$, $T_{1000}=1,065.92$\,\textmu g/m$^3$. \\
+ & At 1\,h / 6\,h / 72\,h: $\xi = 0.4858 / 0.1795 / 0.2423$. For PM$_{10}$ 24\,h: $u=176.47$, $\xi = 0.1175$, $\sigma = 63.81$. \\
+\midrule
+Conditional 90\,\% Coverage & Satisfactory: \textbf{94.5\,\%} $\cdot$ Moderate: 92.1\,\% $\cdot$ Poor: 88.2\,\% $\cdot$ Very Poor: 89.6\,\% $\cdot$ Severe: \textbf{84.0\,\%} $\cdot$ Top decile D10 (268.8--995.0): \textbf{82.8\,\%} (D1 lowest decile: 79.4\,\%). \\
+\midrule
+24\,h Exceedance Alarms (F1) & Moderate ($\ge 60$): \textbf{0.880} (P 0.901 / R 0.860) $\cdot$ Poor ($\ge 90$): \textbf{0.882} $\cdot$ Very Poor ($\ge 120$): \textbf{0.884} $\cdot$ Severe ($\ge 250$): \textbf{0.727} (P 0.737 / R 0.717) $\cdot$ Emergency ($\ge 350$): \textbf{0.534} (P 0.563 / R 0.507). \\
+\midrule
+Top 5 Worst 24\,h Errors & 1) 2025-02-13 Stn 1: true 933.9 vs pred 49.0 (err 884.9); 2--5) all on \textbf{2025-10-20} (post-monsoon festival/burning) at Stns 9, 24, 13, 18 (true 857.0--995.0 vs pred 142.0--271.0). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_extreme} tells us}
+This table exposes \emph{dual shrinkage}: during unprecedented 500--995\,\textmu g/m$^3$ spikes (4 of the 5 worst errors happened on one festival night, 20 October 2025), Gaussian NLL/CRPS pulls both the predicted mean downward ($-226.6$\,\textmu g/m$^3$ bias above $p_{99}$) and the 90\,\% interval width inward (coverage drops from 94.5\,\% to 84.0\,\% in Severe). Despite under-predicting the peak magnitude, exceedance alarm F1 stays strong up to Severe (0.727) before dropping at Emergency (0.534).
+\end{plainnote}
+
+% =========================================================================
+% SECTION 7
+% =========================================================================
+\section{Spatial Forensics, Missingness Resilience, and Gap-Filling Reality}
+
+\subsection{Table 15: 37-Station Error Clustering and Forensic Audit}
+
+\textbf{What this table tests:} Do some Delhi stations consistently fail, and do coarse 1\,km land-cover descriptors (elevation, built-up fraction, green cover, coast distance) explain why? Across 37 stations in 2025, 4 stations had zero valid 24\,h test pairs; the other 33 stations have a median 24\,h PM$_{2.5}$ MAE of \textbf{30.89\,\textmu g/m$^3$} (IQR 28.85--37.50).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 37-station forensic error clustering, standout sites, and Spearman correlations with static 1\,km land cover (24\,h PM$_{2.5}$, v2-M-S).}
+\label{tab:rep_spatial}
+\begin{tabularx}{\textwidth}{p{0.29\textwidth}p{0.67\textwidth}}
+\toprule
+\textbf{Finding / Group} & \textbf{Observed Numbers and Forensic Explanation} \\
+\midrule
+Error-Profile Clusters & \textbf{Cluster 2 (22 typical sites):} mean 24\,h MAE 27.78 (1\,h 14.33, 6\,h 25.85, 72\,h 31.98). \\
+ & \textbf{Cluster 1 (10 hotspot/industrial sites):} mean 24\,h MAE 39.78 (includes Vivek Vihar DPCC 42.38, Mundka DPCC 41.02, Bawana DPCC 40.00). \\
+ & \textbf{Cluster 3 (1 outlier site, Station 12):} mean 24\,h MAE \textbf{140.60} ($4.55\times$ city median). \\
+\midrule
+Best Sampled Sites ($n \ge 50$) & Sri Aurobindo Marg DPCC (21.73, $n=337$), Jawaharlal Nehru Stadium DPCC (24.10, $n=349$), Pusa DPCC (25.43, $n=353$), Major Dhyan Chand National Stadium DPCC (25.61, $n=350$), DTU CPCB (25.67, $n=343$). \\
+\midrule
+Forensic Audit: Artifacts vs Hotspots & \textbf{Station 31 (Shadipur CPCB, 2.27)} and \textbf{Station 12 (ITO CPCB, 140.60)} each have \textbf{$n=1$ valid test day}! Station 12 only reported in peak-smog November---it is a \emph{sampling-window artifact}. \\
+ & By contrast, \textbf{Station 13 (Jahangirpuri DPCC, 49.18)} over $n=155$ days (Oct 109.75, Dec 97.61) is a \emph{real persistent pollution hotspot}. \\
+\midrule
+Correlations with 1\,km Static Features & Across 33 active sites: \textbf{built-up 1\,km share ($\rho=+0.356, p=0.042$)} and \textbf{coastline/inland distance ($\rho=+0.407, p=0.019$)} are statistically significant ($p < 0.05$); elevation ($\rho=-0.229, p=0.201$) and green cover ($\rho=-0.244, p=0.171$) are non-significant. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_spatial} tells us}
+Always check sample counts before flagging a station: Station 12 (ITO)'s 140.60\,\textmu g/m$^3$ error came from a single November smog day ($n=1$), not broken model physics. With proper station-index alignment, 1\,km built-up density and inland distance both significantly co-vary with 24\,h forecast error alongside persistent industrial/traffic hotspots (Jahangirpuri) and sensor uptime timing.
+\end{plainnote}
+
+\subsection{Table 16: Context Missingness Tiers and Operational Resilience}
+
+\textbf{What this table tests:} What happens when a station's recent 128\,h history has sensor outages? We grouped all 13,394 test windows by anchor completeness and also ran a controlled stress test artificially masking 0\,\% to 80\,\% of context on low-completeness windows.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 forecast accuracy across natural anchor context completeness tiers (v2-M-S, PM$_{2.5}$) and controlled artificial masking.}
+\label{tab:rep_missing}
+\begin{tabular}{llrrrrr}
+\toprule
+Anchor Completeness Tier & Context Status & Total Windows (Valid 24\,h) & 1\,h MAE & 6\,h MAE & 24\,h MAE & 72\,h MAE \\
+\midrule
+80\,\%--100\,\% & High / complete & 11,899 (9,778) & 15.86 & 28.14 & 32.47 & 37.01 \\
+60\,\%--80\,\% & Moderate-high & 1,110 (431) & 16.25 & 22.99 & 27.10 & 32.33 \\
+40\,\%--60\,\% & Partial outage & 185 (68) & 20.15 & 24.54 & 20.72 & 26.02 \\
+\textbf{20\,\%--40\,\%} & \textbf{Fragility threshold} & 69 (19) & 11.00 & 30.86 & \textbf{55.95} & \textbf{62.11} \\
+0\,\%--20\,\% & Near-blackout & 131 (13) & 18.00 & 19.39 & 39.79 & 32.61 \\
+\midrule
+\multicolumn{7}{l}{\textbf{Controlled Artificial Masking on 32 Low-Completeness Windows (24\,h MAE):} 0\,\%: 37.75 $\cdot$ 20\,\%: 38.18 $\cdot$ 40\,\%: 31.20 $\cdot$ 60\,\%: 42.81 $\cdot$ 80\,\%: 35.71} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_missing} tells us}
+First, why do 40--80\,\% outage tiers show lower MAE (27.10 and 20.72) than 80--100\,\%? Because routine maintenance outages happen more often in cleaner non-winter months (a data-selection effect, not outages helping accuracy). Second, $<40\,\%$ anchor completeness is the real operational danger zone where 24\,h MAE spikes to 55.95 (RMSE 131.18). Below 40\,\%, all 24 windows with neighbor metrics had $\ge 75\,\%$ neighbor coverage and zero city-wide blackouts occurred, while MaskedRevIN's global-stats fallback kept artificial masking up to 80\,\% completely stable.
+\end{plainnote}
+
+\subsection{Table 17: Honest Historical Gap-Filling Benchmark (\texorpdfstring{4\,h to 48\,h}{4h to 48h} Outages)}
+
+\textbf{What this table tests:} Because AQFM is trained with random past masking, it can also fill historical sensor gaps. We tested edge-anchored AQFM (anchoring to both sides of the gap on 2024 validation) and raw AQFM against simple linear interpolation, linear+diurnal cycle, nearest stations, and a dedicated XGBoost gap-filler that sees both past and future readings around the gap.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Delhi 2025 historical gap-filling MAE (\textmu g/m$^3$, with future ERA5 weather) across 4\,h, 12\,h, 24\,h, and 48\,h synthetic sensor outages.}
+\label{tab:rep_gapfill}
+\begin{tabular}{llrrrrrr}
+\toprule
+Gap Length & Pollutant & AQFM (Anchored) & AQFM (Raw) & Linear Interp. & Linear + Cycle & Nearest Neighbors & XGBoost Gap-Filler \\
+\midrule
+4\,h & PM$_{2.5}$ & 15.35 & 29.31 & 15.73 & 15.28 & 16.77 & \textbf{12.54} \\
+ & PM$_{10}$ & 34.33 & 57.37 & 34.35 & 31.99 & 35.10 & \textbf{27.27} \\
+ & NO$_2$ & \textbf{9.50} & 14.38 & 9.62 & 10.10 & 16.26 & 10.29 \\
+\midrule
+12\,h & PM$_{2.5}$ & 26.24 & 34.30 & 27.18 & 28.48 & 20.07 & \textbf{18.42} \\
+ & PM$_{10}$ & 46.05 & 59.99 & 48.14 & 47.06 & 35.13 & \textbf{31.65} \\
+ & NO$_2$ & 10.01 & 11.63 & 10.42 & 10.54 & 13.46 & \textbf{9.54} \\
+\midrule
+24\,h & PM$_{2.5}$ & 29.43 & 30.07 & 36.29 & 35.04 & 18.92 & \textbf{17.35} \\
+ & PM$_{10}$ & 54.77 & 54.82 & 66.66 & 60.41 & 35.58 & \textbf{32.18} \\
+ & NO$_2$ & 13.00 & 11.91 & 17.32 & 15.35 & 14.24 & \textbf{11.33} \\
+\midrule
+48\,h & PM$_{2.5}$ & 32.54 & 30.89 & 39.67 & 38.42 & 19.05 & \textbf{17.97} \\
+ & PM$_{10}$ & 59.87 & 56.63 & 72.55 & 66.60 & 35.83 & \textbf{33.35} \\
+ & NO$_2$ & 14.22 & 12.29 & 18.37 & 16.50 & 14.25 & \textbf{11.89} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_gapfill} tells us (an important honest result)}
+AQFM beats linear interpolation on 24\,h outages (29.43 vs 36.29 for PM$_{2.5}$), and even beats XGBoost on 4\,h NO$_2$ gaps (9.50 vs 10.29). However, for 12--48\,h offline gap-filling, a dedicated XGBoost gap-filler (17.35) and even simple nearest-neighbor averaging (18.92) beat AQFM by $>10$\,\textmu g/m$^3$. Why? Because AQFM is designed as a causal forecasting model; when filling historical gaps offline, reading the station's exact values immediately after the gap and its neighbors at the exact same timestamp gives XGBoost a huge advantage. We therefore never claim state-of-the-art offline gap-filling.
+\end{plainnote}
+
+% =========================================================================
+% SECTION 8
+% =========================================================================
+\section{Ablations, Parameter Scaling, Second Test Year, Weather Noise, and Unseen Stations}
+
+\subsection{Table 18: Component Ablations and Model Scaling}
+
+\textbf{What this table tests:} Which pieces of AQFM actually matter, and does making the model bigger (23.8M v1) beat 4.57M v2-M or 1.17M v2?
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Component ablations on v2-M (seed 0, with future weather, earlier NO$_2$-rebuilt setup; MAE in \textmu g/m$^3$) and parameter-scaling comparison across 3-seed ensembles.}
+\label{tab:rep_abl}
+\begin{tabular}{lrrrrr}
+\toprule
+\multicolumn{6}{l}{\textbf{(a) Component Ablations on v2-M (Seed 0, With Future ERA5 Weather)}} \\
+Variant & Val. Score ($\downarrow$) & PM$_{2.5}$ 1\,h & PM$_{2.5}$ 24\,h & PM$_{10}$ 1\,h & PM$_{10}$ 24\,h \\
+\midrule
+Full v2-M, seed 0 & \textbf{1.7268} & 16.11 & 33.44 & 29.09 & 60.89 \\
+No anchor (last observation removed) & 1.8129 & \textbf{33.05} & 35.15 & \textbf{60.93} & 64.28 \\
+Gap-filling training only (no forecast loss) & 1.9040 & 32.33 & 36.25 & 56.78 & 68.46 \\
+No boundary-layer height (BLH) & 1.7368 & 16.01 & 33.20 & 29.20 & 60.60 \\
+No spatial attention & 1.7290 & 16.10 & 32.71 & 29.21 & 60.03 \\
+\midrule
+3-seed spread (std, full v2-M reference) & $\pm 0.0019$ & $\pm 0.09$ & $\pm 0.81$ & $\pm 0.13$ & $\pm 1.33$ \\
+\midrule
+\multicolumn{6}{l}{\textbf{(b) Parameter Scaling (3-Seed Ensembles, With Weather, PM$_{2.5}$ MAE)}} \\
+Model Version & Parameters & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+AQFM v1 (legacy) & 23,801,736 (5.2$\times$) & 15.71 & 27.54 & 32.04 & 36.51 \\
+\textbf{AQFM v2-M (primary, NO$_2$ direct)} & \textbf{4,572,219} (1.0$\times$) & 15.80 & 27.79 & 32.17 & 36.33 \\
+AQFM v2 (compact) & 1,172,271 (0.26$\times$) & 16.37 & 28.29 & 33.90 & 37.44 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_abl} tells us}
+Removing the residual anchor doubles 1\,h MAE (16.11 $\to$ 33.05\,\textmu g/m$^3$) and worsens validation score by $45\times$ the seed noise. Removing BLH worsens validation by $>5\times$ seed noise. Removing spatial attention stays within 1 seed std in dense Delhi, yet we keep it because cross-station attention is needed to generalize across city layouts. Scaling to 23.8M parameters (v1) gives almost zero gain over 4.57M v2-M (32.04 vs 32.17), confirming that data information---not model size---is the limit.
+\end{plainnote}
+
+\subsection{Table 19 \& Table 20: Second Test Year (2024) and Future Weather Noise Sensitivity}
+
+\textbf{What these tables test:} Table~\ref{tab:rep_2024} checks whether 2025 was a lucky test year by retraining from scratch on 2018--2022, validating on 2023, and testing on 2024. Table~\ref{tab:rep_noise} tests how quickly with-weather gains degrade when realistic forecast noise ($\sigma\sqrt{\text{days}}$) is added to future ERA5 channels.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Second independent test year (Delhi 2024: trained 2018--2022, validated 2023, tested 2024) PM$_{2.5}$ MAE (\textmu g/m$^3$) on identical forecast origins.}
+\label{tab:rep_2024}
+\begin{tabular}{lrrrr}
+\toprule
+Model & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+AQFM v2-M (with future ERA5 weather) & 16.66 & 30.89 & 37.25 & 42.11 \\
+XGBoost (with future ERA5 weather) & \textbf{16.44} & \textbf{30.51} & \textbf{36.58} & \textbf{40.23} \\
+XGBoost (as published, stale lags) & 20.16$^{*}$ & 31.69 & 36.99 & 40.48 \\
+Persistence & 16.94 & 40.13$^{*}$ & 47.15$^{*}$ & 55.78$^{*}$ \\
+\midrule
+AQFM v2-M (no future weather) & 16.72 & 31.71 & 41.91 & 47.95 \\
+XGBoost (no future weather) & \textbf{16.68} & \textbf{31.68} & \textbf{40.76} & \textbf{45.96} \\
+XGBoost (as published, no future weather) & 20.35$^{*}$ & 33.05$^{*}$ & 40.87 & 45.70 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Sensitivity of Delhi 2025 3-seed v2-M to synthetic future-weather forecast noise (Gaussian noise $\sigma\sqrt{\text{lead in days}}$, in units of each variable's spread).}
+\label{tab:rep_noise}
+\begin{tabular}{lrrrr}
+\toprule
+Future Weather Noise Level ($\sigma$) & PM$_{2.5}$ 24\,h & PM$_{2.5}$ 72\,h & PM$_{10}$ 24\,h & PM$_{10}$ 72\,h \\
+\midrule
+ERA5 as is ($\sigma=0$) & \textbf{32.26} & \textbf{36.95} & \textbf{58.74} & \textbf{65.83} \\
+$\sigma = 0.25$ & 32.76 & 38.31 & 60.28 & 70.14 \\
+$\sigma = 0.50$ & 35.11 & 45.03 & 66.18 & 85.10 \\
+$\sigma = 1.00$ & 45.46 & 60.01 & 86.48 & 109.22 \\
+\midrule
+No future weather (separate model) & 38.09 & 41.54 & 72.27 & 79.33 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Tables~\ref{tab:rep_2024} and \ref{tab:rep_noise} tell us}
+On 2024, AQFM and input-aligned XGBoost again tie statistically across all leads (e.g., 72\,h with weather $p=0.258$; 6\,h without weather $p=0.979$), while AQFM again beats stale-lag XGBoost at 1\,h ($p<0.001$). In Table~20, future weather remains helpful under mild forecast noise ($\sigma=0.25$: 24\,h PM$_{2.5}$ 32.76 vs 38.09), still helps at 24\,h under $\sigma=0.50$ (35.11 vs 38.09), but \textbf{hurts at 72\,h} (45.03 vs 41.54), proving why no-weather AQFM is the safe operational fallback when NWP forecasts degrade beyond 2 days.
+\end{plainnote}
+
+\subsection{Table 21: Spatial Hold-Out Stations, Virtual Sensing, and Neighbor Density}
+
+\textbf{What this table tests:} Can compact v2 (1.17M) forecast at stations never seen during training (holding out 4 stations: indices 4, 7, 32, 35)? And how does accuracy depend on how close a station's nearest neighbors are?
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Spatial generalization tests on AQFM v2 (1.17M, Delhi 2025 PM$_{2.5}$ MAE in \textmu g/m$^3$).}
+\label{tab:rep_spatial_gen}
+\begin{tabular}{lrrrr}
+\toprule
+Experiment / Group & 1\,h & 6\,h & 24\,h & 72\,h \\
+\midrule
+\textbf{4 Held-out stations, with own local history} (seed 0) & 15.71 & 26.70 & 35.86 & 40.36 \\
+Same 4 stations, seen during training (seed 0) & 15.62 & 25.98 & 34.28 & 39.74 \\
+\textbf{Virtual sensing} (4 held-out stations, \textbf{zero history}) & \textbf{60.59} & \textbf{56.09} & \textbf{62.17} & \textbf{60.95} \\
+\midrule
+Stations with nearest neighbor 0--5\,km (30 stations, v2 ensemble) & 15.80 & 27.69 & 33.13 & 36.75 \\
+Stations with nearest neighbor 5--15\,km (7 stations, v2 ensemble) & 18.78 & 30.49 & 37.30 & 39.66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{plainnote}{What Table~\ref{tab:rep_spatial_gen} tells us}
+If a brand-new station has its own 5-day history, AQFM transfers cleanly without retraining on it (only $+0.09$ to $+1.58$\,\textmu g/m$^3$ above a seen station). By contrast, \textbf{virtual sensing} (zero readings at the target site) fails badly ($\approx 60\text{--}62$\,\textmu g/m$^3$) because MaskedRevIN has no local scale and falls back to city-wide averages. We explicitly drop virtual sensing from our claims.
+\end{plainnote}
+
+% =========================================================================
+% SECTION 9
+% =========================================================================
+\section{Cross-City Transfer from Delhi to Mumbai and CPCB Portal Audit}
+
+\textbf{What we tested:} Suppose a coastal city like Mumbai has only 1, 3, 6, or 12 months of historical data, and lacks NO plus 3 weather channels. Can a Delhi-trained v2 checkpoint (1.17M, no future weather) jump-start Mumbai forecasts? Validation on Jan--Jun 2024 chose frozen-backbone adaptation (updating 6.5\,\% of weights) at 1 and 3 months, and full fine-tuning at 6 and 12 months.
+
+\subsection{Table 22 \& Figure 4: Mumbai \texorpdfstring{24\,h}{24h} MAE Across Data Volumes (1--12 Months)}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Mumbai test (Jul--Dec 2024, 181 days, identical forecasts): 24\,h MAE (\textmu g/m$^3$; NO$_x$ in ppb). $^*$: significantly different from the fine-tuned model ($p < 0.05$). Bold: lowest per row. Zero-shot (0 months) and Joint Delhi+Mumbai (12 months) are shown below.}
+\label{tab:rep_mumbai}
+\begin{tabular}{llrrrrr}
+\toprule
+Pollutant & Months & Fine-Tuned & Backbone Frozen & From Scratch & XGBoost (Aligned) & Persistence \\
+\midrule
+PM$_{2.5}$ & 1 & 12.23 & --- & 12.35 & 24.39$^{*}$ & \textbf{11.55}$^{*}$ \\
+ & 3 & 12.00 & --- & 12.74 & 17.34$^{*}$ & \textbf{11.55} \\
+ & 6 & 11.91 & 12.21$^{*}$ & \textbf{11.49} & 12.82 & 11.55 \\
+ & 12 & 11.77 & 12.28$^{*}$ & \textbf{11.22}$^{*}$ & 12.18 & 11.55 \\
+\midrule
+PM$_{10}$ & 1 & \textbf{24.51} & --- & 26.55$^{*}$ & 43.13$^{*}$ & 26.57$^{*}$ \\
+ & 3 & \textbf{24.18} & --- & 26.55$^{*}$ & 38.67$^{*}$ & 26.57$^{*}$ \\
+ & 6 & 24.26 & \textbf{24.24} & 25.48$^{*}$ & 28.36$^{*}$ & 26.57$^{*}$ \\
+ & 12 & 24.21 & \textbf{24.14} & 24.79 & 27.77$^{*}$ & 26.57$^{*}$ \\
+\midrule
+O$_3$ & 1 & \textbf{5.94} & --- & 7.65$^{*}$ & 9.50$^{*}$ & 6.98$^{*}$ \\
+ & 3 & \textbf{5.94} & --- & 6.17$^{*}$ & 7.76$^{*}$ & 6.98$^{*}$ \\
+ & 6 & \textbf{5.90} & 5.92 & 5.99 & 6.88$^{*}$ & 6.98$^{*}$ \\
+ & 12 & \textbf{5.94} & 5.96 & 6.05 & 6.49$^{*}$ & 6.98$^{*}$ \\
+\midrule
+NO$_x$ & 1 & \textbf{8.53} & --- & 9.62$^{*}$ & 12.85$^{*}$ & 9.26$^{*}$ \\
+ & 3 & \textbf{8.62} & --- & 9.15$^{*}$ & 12.39$^{*}$ & 9.26$^{*}$ \\
+ & 6 & \textbf{8.57} & 8.60 & 9.20$^{*}$ & 9.79$^{*}$ & 9.26$^{*}$ \\
+ & 12 & \textbf{8.55} & 8.61 & 8.77$^{*}$ & 9.24$^{*}$ & 9.26$^{*}$ \\
+\midrule
+\multicolumn{7}{l}{\textbf{Zero-Shot Delhi $\to$ Mumbai (0 local months, 24\,h):} PM$_{2.5}$: 15.14 (fails vs 11.55 pers.); PM$_{10}$: 28.11; O$_3$: \textbf{5.89} (beats 6.98); NO$_x$: 9.05} \\
+\multicolumn{7}{l}{\textbf{Joint Delhi + Mumbai Training (12 mo, 24\,h PM$_{2.5}$):} Mumbai 11.93 (vs 11.81 unfrozen FT / 11.28 scratch on individual run sets); Delhi 39.43 (vs 38.43 Delhi-only)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{../paper/figures/fig_mumbai.pdf}
+\caption{\textbf{Mumbai data-efficiency curves (24\,h MAE vs training months).} Filled markers denote statistically significant differences from the fine-tuned model ($p < 0.05$). With 1--3 months of data, Delhi pretraining delivers immediate gains for PM$_{10}$, O$_3$, and NO$_x$; for coastal PM$_{2.5}$, training from scratch wins once 12 months exist.}
+\label{fig:mumbai}
+\end{figure}
+
+\begin{plainnote}{What Table~\ref{tab:rep_mumbai} and Figure~\ref{fig:mumbai} tell us}
+This experiment reveals a clear physical boundary between transferable and city-specific air quality dynamics:
+\begin{itemize}
+    \item \textbf{PM$_{10}$, O$_3$, and NO$_x$ transfer strongly:} With just 1--3 months of local Mumbai data, fine-tuning the Delhi backbone beats training from scratch in \textbf{18 of 24 comparisons} across leads (and beats local XGBoost in 23/24 comparisons). Fine-tuned AQFM beats persistence in all 36 comparisons from 6\,h onward across these three pollutants ($p \le 0.043$).
+    \item \textbf{Coastal PM$_{2.5}$ behaves differently:} Zero-shot PM$_{2.5}$ transfer fails (15.14 vs 11.55 persistence), and at 12 months training from scratch beats fine-tuning (11.22 vs 11.77, $p=0.028$). Landlocked Delhi experiences winter inversions and crop-burning aerosols, whereas coastal Mumbai is ventilated by sea breezes and monsoon rainout. Persistence also stays strong on Mumbai PM$_{2.5}$ (1\,h 4.40; 24\,h 11.55) due to smoother coastal variance and residual unflagged fills. Across Mumbai, 24\,h 90\,\% coverage stays well-calibrated at 0.876--0.934.
+\end{itemize}
+\end{plainnote}
+
+\subsection{CPCB Portal Audit and Reproducibility Verification}
+
+\begin{itemize}
+    \item \textbf{Live CPCB CCR portal audit:} Inspecting \texttt{https://airquality.cpcb.gov.in/ccr/} confirmed that programmatic historical endpoints (\texttt{/insight\_proxy\_api\_v2\_0/service.php}) require JWT bearer tokens (\texttt{ccr\_refresh\_token}) and interactive CAPTCHA verification (\texttt{captchaFormConfig}), returning HTTP 403/500 to unauthenticated requests. Our module \texttt{data\_pipeline/scrape\_cpcb.py} enforces rate limiting, exact 26-column Delhi schema formatting, and clean halting on CAPTCHA/auth gates (verified by 3 passing tests in \texttt{tests/test\_scrape\_cpcb.py}).
+    \item \textbf{Full verification:} All trained checkpoints, preprocessing arrays, and result JSONs are checksum-registered in \texttt{scripts/manifest.json}, backed by 92+ automated unit tests across \texttt{tests/} and \texttt{deep\_baselines/}, and publicly archived on GitHub (\texttt{phalakmehta/AQFM-Honors}, commit \texttt{fdb8f19}) and Zenodo (\texttt{10.5281/zenodo.14048742}).
+\end{itemize}
+
+\end{document}

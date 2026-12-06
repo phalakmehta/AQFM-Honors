@@ -1,0 +1,50 @@
+% AQFM paper: working draft. Venue not chosen yet, so a plain article layout; change the class once the venue is known.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{textcomp}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\appref}[1]{Appendix~\ref{#1}}
+
+\title{A small probabilistic model for forecasting five air pollutants at city monitoring stations: tests in Delhi and transfer to Mumbai}
+\author{Phalak Mehta \and Subhojit Mandal \and Mainak Thakur\\[4pt]
+\normalsize Indian Institute of Information Technology Sri City, India\\
+\small\texttt{phalakmehta.v24@iiits.in, subhojit.m@iiits.in, mainak.t@iiits.in}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract_text}
+\end{abstract}
+
+\noindent\textbf{Keywords:} air quality forecasting; probabilistic forecasting; transformer; transfer learning; PM$_{2.5}$; Delhi; Mumbai
+
+\input{sections/intro}
+
+\input{sections/data}
+
+\input{sections/model}
+
+\input{sections/testing}
+
+\input{sections/results_delhi}
+
+\input{sections/results_mumbai}
+
+\input{sections/discussion}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\input{sections/appendix}
+
+\end{document}

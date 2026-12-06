@@ -1,0 +1,42 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Robustness checks and component ablations on the earlier v2-M configuration (NO$_2$ reconstructed from NO$_x$; MAE in \textmu g/m$^3$). (a) Component ablations (seed 0, with future weather), reporting 2024 validation loss ($\mathrm{NLL} + 0.5\,\mathrm{CRPS}$, lower is better) alongside the 3-seed standard deviation of the full model as a reference for single-seed variance. (b) Second independent test year (trained 2018--2022, validated 2023, tested 2024) for PM$_{2.5}$ on identical forecast origins; XGBoost is reported with both latest-reading alignment and original lags ($^{*}$ as in Table~\ref{tab:delhi}). (c) Future weather perturbation sensitivity with added Gaussian noise (standard deviation $\sigma\sqrt{\text{lead in days}}$, normalized by channel spread), 3-seed ensemble.}
+\label{tab:whatmatters}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+\multicolumn{6}{l}{\textit{(a) Ablations}} \\
+ & Val. & PM$_{2.5}$ 1 h & PM$_{2.5}$ 24 h & PM$_{10}$ 1 h & PM$_{10}$ 24 h \\
+\midrule
+Full v2-M, seed 0 & 1.7268 & 16.11 & 33.44 & 29.09 & 60.89 \\
+No anchor (last observation) & 1.8129 & 33.05 & 35.15 & 60.93 & 64.28 \\
+Gap-filling training only & 1.9040 & 32.33 & 36.25 & 56.78 & 68.46 \\
+No boundary-layer height & 1.7368 & 16.01 & 33.20 & 29.20 & 60.60 \\
+No spatial attention & 1.7290 & 16.10 & 32.71 & 29.21 & 60.03 \\
+\midrule
+Seed spread (s.d., 3 seeds) & 0.0019 & 0.09 & 0.81 & 0.13 & 1.33 \\
+\midrule
+\multicolumn{6}{l}{\textit{(b) Second test year (2024), PM$_{2.5}$}} \\
+ & & 1 h & 6 h & 24 h & 72 h \\
+\midrule
+AQFM v2-M, with future ERA5 & & 16.66 & 30.89 & 37.25 & 42.11 \\
+XGBoost, with future ERA5 & & 16.44 & 30.51 & 36.58 & 40.23 \\
+XGBoost as published, with future ERA5 & & 20.16$^{*}$ & 31.69 & 36.99 & 40.48 \\
+Persistence & & 16.94 & 40.13$^{*}$ & 47.15$^{*}$ & 55.78$^{*}$ \\
+AQFM v2-M, no future weather & & 16.72 & 31.71 & 41.91 & 47.95 \\
+XGBoost, no future weather & & 16.68 & 31.68 & 40.76 & 45.96 \\
+XGBoost as published, no future weather & & 20.35$^{*}$ & 33.05$^{*}$ & 40.87 & 45.70 \\
+\midrule
+\multicolumn{6}{l}{\textit{(c) Noise in the future weather (2025 test)}} \\
+ & & PM$_{2.5}$ 24 h & PM$_{2.5}$ 72 h & PM$_{10}$ 24 h & PM$_{10}$ 72 h \\
+\midrule
+ERA5 as is & & 32.26 & 36.95 & 58.74 & 65.83 \\
+$\sigma = 0.25$ & & 32.76 & 38.31 & 60.28 & 70.14 \\
+$\sigma = 0.5$ & & 35.11 & 45.03 & 66.18 & 85.10 \\
+$\sigma = 1.0$ & & 45.46 & 60.01 & 86.48 & 109.22 \\
+No future weather (separate model) & & 38.09 & 41.54 & 72.27 & 79.33 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

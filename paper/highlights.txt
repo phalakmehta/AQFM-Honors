@@ -1,0 +1,5 @@
+Six data and baseline flaws resolved in a reproducible Indian air-quality benchmark
+Compact 4.57M transformer forecasts five pollutants to 72 h with calibrated ranges
+Beats fair XGBoost in 14 of 40 tests (11 after FDR) and deep baselines in 12 of 24
+Extreme GPD fit (xi=0.259) reveals heavy tails; seasonal model cuts winter smog error
+Delhi pretraining boosts Mumbai forecasts with 1-3 months of data except PM2.5

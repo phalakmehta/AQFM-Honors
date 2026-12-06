@@ -1,0 +1,53 @@
+% Appendices. Formatted for Elsevier Environmental Modelling & Software (Table A.1, B.1, ...).
+
+\appendix
+\renewcommand{\thetable}{\Alph{section}.\arabic{table}}
+\renewcommand{\theHtable}{\Alph{section}.\arabic{table}}
+
+\section{Hyperparameter settings and architectural evolution}\label{app:settings}
+\setcounter{table}{0}
+
+Table~\ref{tab:settings} details the complete architectural, optimization, and runtime parameters of AQFM v2-M and v2-M-S. Table~\ref{tab:v2changes} summarizes the structural upgrades introduced from the legacy v1 prototype to the city-agnostic v2/v2-M and seasonal v2-M-S architectures.
+
+\input{tables/tab_settings}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Architectural and data-pipeline upgrades from legacy v1 to city-agnostic v2/v2-M and seasonal v2-M-S.}
+\label{tab:v2changes}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{p{0.06\textwidth}p{0.88\textwidth}}
+\toprule
+ID & Change \\
+\midrule
+A1 & Station coordinates are represented in km east/north of the anchor (scaled by 25\,km) instead of city-centered absolute coordinates. \\
+A2 & Neighbour set is capped to stations within 100\,km; unobserved slots are masked identically across all attention layers. \\
+A3 & Spatial attention incorporates a learnable ``spatial sink'' key-value token to down-weight decoupled neighbours. \\
+A4 & Multi-scale spatial distance kernels are learned starting from 3, 10, and 40\,km. \\
+A5 & Advective travel-time feature ($\tau_{\text{adv}}$ along wind vector) and preceding patch look-back step are injected into spatial bias. \\
+A6 & Five local station-density descriptors capture monitoring network spacing around each sample. \\
+A7 & Neighbour dropout during training: in 30\,\% of samples, 30--70\,\% of neighbours are hidden. \\
+A8 & Global meteorological normalization statistics are stored in checkpoints for zero-shot/transfer reuse in new cities. \\
+A9 & Multi-city training samples uniformly across cities so each urban network contributes equally. \\
+A10 & Optional discrete seasonal regime embeddings ($\mathbf{e}_{\text{season}}, \mathbf{q}_{\text{season}} \in \mathbb{R}^{4 \times d}$) conditioned on forecast origin month (v2-M-S). \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Exploratory data analysis, seed spread, and RMSE/NRMSE evaluations}\label{app:rmse}
+\setcounter{table}{0}
+
+Table~\ref{tab:eda} presents complete exploratory summary statistics (mean, standard deviation, minimum, quartiles, maximum, and valid step counts) across all 18 Delhi channels from 2018 to 2025. Table~\ref{tab:seeds} compares single-seed variance against 3-seed ensemble accuracy for the primary model. Table~\ref{tab:rmse} reports Root Mean Square Error (RMSE) across all horizons alongside Normalized RMSE ($\mathrm{NRMSE}_{24}$) for all five pollutants and baseline models.
+
+\input{tables/tab_eda}
+
+\input{tables/tab_seeds}
+
+\input{tables/tab_rmse}
+
+\section{Verification of the CPCB timestamp convention}\label{app:timestamps}
+\setcounter{table}{0}
+
+Published CPCB 15-minute records report a single timestamp per row without specifying whether it marks the start or end of the averaging interval. Under clear-sky conditions, surface solar radiation (SR) exhibits diurnal symmetry about local solar noon. An interval stamped at its start centers 7.5 minutes after its timestamp (shifting observed radiation symmetry 7.5 minutes \emph{before} solar noon in stamp time), whereas an end-stamped interval shifts symmetry 7.5 minutes after solar noon. Analyzing all native un-filled CPCB station SR observations (filtering out ERA5-filled records) across 58,274 daytime-complete station-days (06:00--18:00 IST with peak SR $>200$\,W/m$^2$) across 37 Delhi sites, the median SR curve centroid occurred 13.13 minutes before local solar noon overall and 8.67 minutes before solar noon across 13,253 winter days, with 25 of 28 stations having $\ge 10$ valid days exhibiting negative median offsets. Consequently, CPCB telemetry follows interval-start timestamping, consistent with our forecast scoring alignment.

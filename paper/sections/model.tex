@@ -1,0 +1,128 @@
+% Section 2.4: Methodology (AQFM architecture, seasonal adaptation, loss, configurations & runtime).
+
+\subsection{Methodology: AQFM architecture}\label{sec:model}
+
+AQFM simultaneously forecasts all five regulated pollutants at a designated anchor station ($s=0$) by integrating historical telemetry from the anchor and up to 11 neighboring monitoring stations within a 100\,km radius. At every 15-minute step across the 72\,h forecast horizon, the model outputs a 3-component Gaussian mixture distribution, while the same query mechanism enables historical outage imputation. The end-to-end architecture is illustrated in Fig.~\ref{fig:model}, and complete hyperparameter configurations are compiled in \appref{app:settings}.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_model.pdf}
+\caption{AQFM v2-M / v2-M-S architecture. (a) End-to-end spatio-temporal pipeline: multi-station context ($S \le 12$, $C=20$, $T=512$) normalized via visible-only MaskedRevIN with outage fallback, 4\,h patch tokenization with additive embeddings (plus optional 4-regime seasonal prior in v2-M-S), two pre-LN axial encoder blocks, Perceiver station pooling ($8S$ summary latents), query decoding across forecast ($h > 0$) and imputation ($h < 0$) targets, and a 3-component Gaussian mixture head with zero-initialized linear residual anchor gating. (b) Axial attention block ($d_{\text{ff}}=512$) and lag-aware wind-advection spatial bias $B_{ij}$ ($l \in \{0,1\}$ with spatial sink). (c) Dual forecast/imputation timeline, linear anchor gate, and strictly proper NLL + CRPS training objective.}
+\label{fig:model}
+\end{figure*}
+
+\subsubsection{Masked instance normalization (MaskedRevIN)}
+Because pollutant concentrations exhibit pronounced positive skewness and non-negativity, concentration channels are log-transformed via $g(x) = \log(1+x)$, whereas stoichiometric ratios and meteorological variables remain in linear space. To normalize local station scales without introducing future statistics or pre-imputing gaps at the input layer, each station--channel context window is standardized strictly over visible observations ($m_{s,c,t} = 1$). Defining $N_{s,c} = \sum_{t=1}^{T} m_{s,c,t}$, the masked empirical moments are computed as:
+\begin{equation}
+\mu_{s,c} = \frac{\sum_{t=1}^{T} x_{s,c,t}\,m_{s,c,t}}{\max(N_{s,c},\, 1)}, \qquad \sigma_{s,c}^2 = \frac{\sum_{t=1}^{T} (x_{s,c,t} - \mu_{s,c})^2\,m_{s,c,t}}{\max(N_{s,c},\, 1)}.
+\label{eq:revin_stats}
+\end{equation}
+During prolonged sensor outages where $N_{s,c} < N_{\min} = 16$ steps (4\,h), local sample moments become statistically unreliable and MaskedRevIN reverts to precomputed global training statistics after flooring local standard deviation at $0.1\,\sigma_{\text{global}, c}$ to prevent variance collapse from flatlined sensors:
+\begin{equation}
+\sigma_{s,c} \leftarrow \max\left(\sqrt{\sigma_{s,c}^2 + \epsilon^2},\, 0.1\,\sigma_{\text{global}, c}\right), \qquad (\mu_{s,c},\, \sigma_{s,c}) \leftarrow (\mu_{\text{global}, c},\, \sigma_{\text{global}, c}) \quad \text{if } N_{s,c} < 16,
+\label{eq:revin_fallback}
+\end{equation}
+producing the normalized context inputs:
+\begin{equation}
+\tilde{x}_{s,c,t} = \left(\frac{x_{s,c,t} - \mu_{s,c}}{\sigma_{s,c}}\right) \cdot m_{s,c,t}, \qquad \epsilon = 10^{-3}.
+\label{eq:revin_norm}
+\end{equation}
+
+\subsubsection{Patch tokenization and discrete seasonal regime adaptation (v2-M-S)}
+Following PatchTST~\citep{nie2023patchtst}, the 512-step context window is partitioned into $N_p = 32$ non-overlapping 4\,h patches ($P = 16$ steps), marked valid whenever at least one step inside the patch is observed ($v_{s,c,p} = \mathbb{I}(\sum_{k=1}^P m_{s,c,p,k} > 0)$). A linear projection maps the concatenated values and visibility masks $[\tilde{\mathbf{x}}_{s,c,p} \,\|\, \mathbf{m}_{s,c,p}] \in \mathbb{R}^{2P}$ into embedding dimension $d=256$, augmented by additive positional, temporal, and missingness embeddings:
+\begin{equation}
+\begin{split}
+\mathbf{z}^{(0)}_{s,c,p} = \mathbf{W}_p [\tilde{\mathbf{x}}_{s,c,p} \,\|\, \mathbf{m}_{s,c,p}] &+ \mathbf{e}_{\text{chan}}(c) + \mathbf{e}_{\text{pos}}(s)\\
+&+ \mathbf{e}_{\text{time}}(t_p) + \mathbf{e}_{\text{gap}}(\Delta\tau_{s,c,p}) + \mathbf{e}_{\text{season}}(s_{\text{regime}}),
+\end{split}
+\label{eq:patch_token}
+\end{equation}
+where $\mathbf{e}_{\text{chan}}(c) \in \mathbb{R}^d$ encodes channel identity; $\mathbf{e}_{\text{pos}}(s) = \text{MLP}_{\text{pos}}([\mathbf{r}_{\text{rel}, s} / 25\,\text{km},\, \mathbf{s}_s,\, \mathbf{f}_{\text{dens}}(s)])$ embeds anchor-relative equirectangular coordinates, static descriptors $\mathbf{s}_s$, and 5-dimensional local station density features $\mathbf{f}_{\text{dens}}(s)$; $\mathbf{e}_{\text{time}}(t_p)$ encodes continuous timestamps via 6 log-spaced Fourier bands (3\,h to 8,766\,h) alongside diurnal, weekly, and annual harmonics; and $\mathbf{e}_{\text{gap}}(\Delta\tau) = \mathbf{W}_g \log(1 + \Delta\tau_{s,c,p})$ represents the elapsed outage duration since the preceding valid patch.
+
+While continuous Fourier harmonics capture gradual seasonal cycles, Indian urban air quality experiences sharp regime transitions governed by monsoon onset and withdrawal, post-monsoon agricultural burning, and winter inversion collapse. To represent these abrupt atmospheric state shifts without altering the base model formulation, the \textbf{AQFM v2-M-S} variant introduces an explicit discrete seasonal lookup $\mathbf{e}_{\text{season}}(s_{\text{regime}}) \in \mathbb{R}^{4 \times d}$ in the tokenizer and a paired query embedding $\mathbf{q}_{\text{season}}(s_{\text{regime}}) \in \mathbb{R}^{4 \times d}$ in the decoder, indexed by forecast origin month $t_0$:
+\begin{equation}
+s_{\text{regime}} = \begin{cases}
+0\text{ (Winter: Dec--Feb)}, & \text{shallow BLH, inversions, peak PM}_{2.5}; \\
+1\text{ (Summer: Mar--May)}, & \text{convective mixing, coarse dust}; \\
+2\text{ (Monsoon: Jun--Sep)}, & \text{wet scavenging, minimum PM}; \\
+3\text{ (Post-Monsoon: Oct--Nov)}, & \text{residue burning, stagnation onset}.
+\end{cases}
+\label{eq:seasons}
+\end{equation}
+Enabling \texttt{use\_season=True} adds only $2 \times 4 \times 256 = 2{,}048$ trainable parameters ($+0.04$\,\% parameter overhead).
+
+\subsubsection{Axial encoder and wind-aware spatial attention bias}
+The resulting token tensor $\mathbf{H}^{(0)} \in \mathbb{R}^{S \times C \times N_p \times d}$ passes through $L_{\text{enc}} = 2$ axial transformer blocks~\citep{ho2019axial} (Fig.~\ref{fig:model}b), factorizing self-attention sequentially across time, channels, and stations to reduce computational complexity from $\mathcal{O}((SCN_p)^2)$ to $\mathcal{O}(SCN_p(S + C + N_p))$:
+\begin{align}
+\mathbf{H}^{(l, 1)} &= \mathbf{H}^{(l-1)} + \text{Dropout}\left(\text{MHA}_{\text{time}}\left(\text{LN}\left(\mathbf{H}^{(l-1)}\right)\right)\right), \label{eq:axial_time}\\
+\mathbf{H}^{(l, 2)} &= \mathbf{H}^{(l, 1)} + \text{Dropout}\left(\text{MHA}_{\text{chan}}\left(\text{LN}\left(\mathbf{H}^{(l, 1)}\right)\right)\right), \label{eq:axial_chan}\\
+\mathbf{H}^{(l, 3)} &= \mathbf{H}^{(l, 2)} + \text{Dropout}\left(\text{MHA}_{\text{space}}\left(\text{LN}\left(\mathbf{H}^{(l, 2)}\right),\, \mathbf{B}\right)\right), \label{eq:axial_space}\\
+\mathbf{H}^{(l)} &= \mathbf{H}^{(l, 3)} + \text{Dropout}\left(\text{FFN}\left(\text{LN}\left(\mathbf{H}^{(l, 3)}\right)\right)\right). \label{eq:axial_ffn}
+\end{align}
+To embed atmospheric pollutant advection directly into neighborhood message passing across current ($l=0$) and 1-patch-lagged ($l=1$, 4\,h earlier) neighbor keys ($\text{spatial\_lags}=1$, yielding $2S + 1$ keys with the spatial sink), spatial attention logits between station $i$ and neighbor $j$ at lag $l \in \{0, 1\}$ are modulated by a physics-guided transport bias $\mathbf{B} \in \mathbb{R}^{N_p \times h \times S \times (2S)}$:
+\begin{equation}
+\alpha_{ij}^{(l)} = \frac{\exp\left(\frac{\mathbf{q}_i (\mathbf{k}_j^{(l)})^T}{\sqrt{d_k}} + B_{ij}^{(l)}\right)}{\sum_{l'=0}^{1}\sum_{j'} \exp\left(\frac{\mathbf{q}_i (\mathbf{k}_{j'}^{(l')})^T}{\sqrt{d_k}} + B_{ij'}^{(l')}\right) + \exp(\beta_{\text{sink}})},
+\label{eq:spatial_attn}
+\end{equation}
+\begin{equation}
+\begin{split}
+B_{ij}^{(l)} = \text{MLP}_{\text{bias}}\Big(\Big[&\log(1+d_{ij}),\, \cos\Delta\theta_{ij},\, \sin\Delta\theta_{ij},\, v_{\text{wind}, i},\, v_{\text{wind}, i}\cos\Delta\theta_{ij},\\
+&\exp\Big(-\frac{d_{ij}}{\lambda_m}\Big),\, \tanh\Big(\frac{\tau_{\text{adv}}}{24}\Big),\, l,\, \exp\Big(-\frac{(\tau_{\text{adv}} - 4l)^2}{32}\Big)\Big]\Big),
+\end{split}
+\label{eq:wind_bias}
+\end{equation}
+where $d_{ij}$ is Euclidean distance (km), $\Delta\theta_{ij}$ denotes the angular offset between bearing $i \to j$ and the direction the wind blows \emph{from} at station $i$ (so $\cos\Delta\theta_{ij} = 1$ identifies directly upwind neighbors), $v_{\text{wind}, i}$ is local wind speed, $\tau_{\text{adv}} = \frac{d_{ij}\cos\Delta\theta_{ij}}{3.6\max(v_{\text{wind}, i}, 0.5)}$ represents advective travel time (h), and $\lambda_m$ are three learnable multi-scale decay kernels initialized at 3, 10, and 40\,km (11 scalar inputs total). Each attention head incorporates a learnable ``spatial sink'' key-value token (with scalar bias $\beta_{\text{sink}}$) so stations dominated by hyper-local emissions can down-weight uninformative neighbors. During training, 30--70\,\% of neighbors are randomly masked in 30\,\% of samples to promote robustness under network outages.
+
+\subsubsection{Perceiver station pooling, query decoder, and residual anchor gating}
+A Perceiver cross-attention pooler~\citep{jaegle2021perceiver} with a pre-LN feed-forward refinement compresses each station's $C \times N_p = 640$ encoder tokens into $K_{\text{lat}} = 8$ station-summary latents ($\mathbf{Z}_{\text{lat}} \in \mathbb{R}^{B \times (S\cdot 8) \times d}$):
+\begin{equation}
+\begin{aligned}
+\tilde{\mathbf{Z}}_{\text{lat}, s} &= \mathbf{Q}_{\text{init}, s} + \text{CrossMHA}\left(\text{LN}\left(\mathbf{Q}_{\text{init}, s}\right),\, \text{LN}\left(\mathbf{H}^{(L_{\text{enc}})}_{s}\right)\right),\\
+\mathbf{Z}_{\text{lat}, s} &= \tilde{\mathbf{Z}}_{\text{lat}, s} + \text{FFN}\left(\text{LN}\left(\tilde{\mathbf{Z}}_{\text{lat}, s}\right)\right),
+\end{aligned}
+\label{eq:pooler}
+\end{equation}
+where $\mathbf{Q}_{\text{init}, s} = \mathbf{Q}_{\text{lat}} + \mathbf{e}_{\text{pos}}^{\text{pool}}(s)$ (with separate station-MLP weights in the tokenizer, pooler, and query generator). Query tokens $\mathbf{q}$ for any station $s$, target slot $c$, task $\tau \in \{\text{forecast}, \text{impute}\}$, and signed horizon $h \in [-T, H]$ combine target identity, task embedding, 8-band Fourier lead embedding (2--512\,h), target-time Fourier harmonics, future ERA5 covariates $\mathbf{w}_{\text{ERA5}}(h)$ (when enabled), last observed value and age $[\tilde{x}_{\text{last}}, \log(1+\tau_{\text{age}}), \mathbb{I}_{\text{valid}}]$, and optional seasonal regime embedding $\mathbf{q}_{\text{season}}(s_{\text{regime}})$:
+\begin{equation}
+\begin{split}
+\mathbf{q} = \mathbf{q}_{\text{chan}}(c) &+ \mathbf{q}_{\text{task}}(\tau) + \mathbf{q}_{\text{pos}}(s) + \text{LeadEmb}(h) + \mathbf{q}_{\text{time}}(t_0 + h)\\
+&+ \mathbf{W}_{\text{met}}\mathbf{w}_{\text{ERA5}}(h) + \mathbf{W}_{\text{last}}[\tilde{x}_{\text{last}},\, \log(1+\tau_{\text{age}}),\, \mathbb{I}_{\text{valid}}]\\
+&+ \mathbf{q}_{\text{season}}(s_{\text{regime}}).
+\end{split}
+\label{eq:query_emb}
+\end{equation}
+Two decoder layers ($L_{\text{dec}} = 2$) perform query self-attention (capturing photochemical and particulate covariation), cross-attention over $\mathbf{Z}_{\text{lat}}$, and feed-forward refinement:
+\begin{align}
+\mathbf{q}^{(l, 1)} &= \mathbf{q}^{(l-1)} + \text{Dropout}\left(\text{SelfMHA}\left(\text{LN}\left(\mathbf{q}^{(l-1)}\right)\right)\right), \label{eq:dec_self}\\
+\mathbf{q}^{(l, 2)} &= \mathbf{q}^{(l, 1)} + \text{Dropout}\left(\text{CrossMHA}\left(\text{LN}\left(\mathbf{q}^{(l, 1)}\right),\, \text{LN}\left(\mathbf{Z}_{\text{lat}}\right)\right)\right), \label{eq:dec_cross}\\
+\mathbf{q}^{(l)} &= \mathbf{q}^{(l, 2)} + \text{Dropout}\left(\text{FFN}\left(\text{LN}\left(\mathbf{q}^{(l, 2)}\right)\right)\right). \label{eq:dec_ffn}
+\end{align}
+To preserve short-range persistence accuracy without initialization drift, \textbf{Residual Anchor Gating} (Fig.~\ref{fig:model}c) modulates the last observed normalized concentration via a zero-initialized linear projection $\mathbf{g}(\mathbf{h}) = \mathbf{W}_g \mathbf{h} + \mathbf{b}_g \in \mathbb{R}^{P}$ ($\mathbf{W}_g = \mathbf{0}, \mathbf{b}_g = \mathbf{0}$) outputting one gate scalar $g_p(\mathbf{h})$ for each 15-minute step $p \in \{1, \dots, 16\}$ inside a 4\,h query patch:
+\begin{equation}
+\hat{\mu}_{k, p}(h) = \mu_{k, p}(h) + g_p(\mathbf{h}) \cdot \tilde{x}_{\text{anchor}},
+\label{eq:anchor_add}
+\end{equation}
+allowing training to start smoothly from the anchor-free model and learn step-resolved persistence weighting across short leads ($h \le 3$\,h) before decaying toward spatio-temporal dynamics at longer horizons.
+
+\subsubsection{Probabilistic mixture head, physical constraints, and composite loss}
+At each 15-minute query step, a probabilistic density head parameterizes a 3-component Gaussian mixture in normalized log-space:
+\begin{equation}
+p(z) = \sum_{k=1}^{3} \pi_k\,\mathcal{N}\left(z;\,\hat{\mu}_k,\,\sigma_k^2\right), \qquad z = \frac{g(x) - \mu_{s,c}}{\sigma_{s,c}},
+\label{eq:mixture}
+\end{equation}
+with $\log\sigma_k \in [-7.0, 3.0]$ ($\sigma_k \in [9.1\times 10^{-4}, 20.09]$). Inverting standardization and log-scaling guarantees strict non-negativity ($\hat{x} = \exp(z\sigma_{s,c} + \mu_{s,c}) - 1$), while jointly predicting PM$_{10}$ alongside a bounded $[0,1]$ PM$_{2.5}$ share enforces $\widehat{\text{PM}}_{2.5} \le \widehat{\text{PM}}_{10}$ identically. Deterministic point forecasts take the median of 201 Monte Carlo draws (67 per seed across 3 seeds; 200 nominal). Model optimization minimizes a composite strictly proper scoring objective combining exact negative log-likelihood, closed-form mixture CRPS~\citep{grimit2006crps}, and rebuilt-observable sample CRPS on $\widehat{\text{PM}}_{2.5}$:
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{NLL}} + 0.5\,\mathcal{L}_{\mathrm{CRPS}} + 0.25\,\mathcal{L}_{\mathrm{CRPS, rebuilt}},
+\label{eq:loss}
+\end{equation}
+where:
+\begin{equation}
+\mathcal{L}_{\mathrm{CRPS}}(F, y) = \sum_{k=1}^3 \pi_k A(y - \hat{\mu}_k, \sigma_k^2) - \frac{1}{2}\sum_{j=1}^3 \sum_{k=1}^3 \pi_j \pi_k A\left(\hat{\mu}_j - \hat{\mu}_k,\, \sigma_j^2 + \sigma_k^2\right),
+\label{eq:crps_closed}
+\end{equation}
+with $A(m, s^2) = 2s\,\phi(m/s) + m(2\Phi(m/s)-1)$. Multi-task training evaluates the full 72\,h future horizon at every iteration while masking random historical spans (simulating outages or pollutant subsets) in 50\,\% of samples for concurrent imputation supervision.
+
+\subsubsection{Model configurations, training protocol, and computational footprint}
+The primary configuration, \textbf{AQFM v2-M}, comprises 4,572,219 parameters ($d=256$, 8 attention heads, $d_{\text{ff}}=512$), while \textbf{AQFM v2-M-S} uses 4,574,267 parameters ($+0.04$\,\%). Compact \textbf{v2} ($d=128$, 4 heads) contains 1,172,271 parameters (1,171,119 without future weather), and the legacy \textbf{v1} prototype contains 23,801,736 parameters. Training employs AdamW~\citep{loshchilov2019adamw} ($\text{lr}=3\times 10^{-4}$, 2,000-step warm-up, cosine learning-rate decay, weight decay 0.05, batch size 8, dropout 0.3) for up to 12,000 steps with early stopping evaluated every 1,000 steps on 512 fixed 2024 validation windows across 3 random seeds. For Mumbai transfer experiments on compact v2, we compare full-parameter fine-tuning against frozen-backbone adaptation (updating only 6.5\,\% of v2 weights, i.e., 76,079 of 1,172,271 parameters: station MLPs, spatial wind bias, anchor gate, and output head) at $\text{lr}=3\times 10^{-5}$ for up to 6,000 steps.
+
+Executed on a single NVIDIA RTX 4000 Ada GPU (20\,GB VRAM) with \texttt{bfloat16} mixed precision and \texttt{torch.compile}, training base v2-M for 12,000 steps requires approximately \textbf{30.0\,minutes} per seed ($0.150$\,s/step). Seasonal v2-M-S trains in an average of \textbf{32.3\,minutes} with future weather ($0.161$\,s/step; 31.9--33.0\,min across seeds) and \textbf{30.7\,minutes} without future weather ($0.153$\,s/step; 30.6--30.9\,min). By comparison, the 23.8M legacy v1 prototype requires 51--58\,minutes per seed. At inference, generating a complete 72\,h probabilistic trajectory across all five pollutants (200 Monte Carlo draws per step) requires \textbf{3.1\,ms} per station-day window under GPU batching ($320$\,windows/s; $12.4$\,ms unbatched) for either v2-M or v2-M-S, and \textbf{9.4\,ms} per window for the 3-seed ensemble---forecasting the entire 37-station Delhi network in under $0.12$\,seconds.

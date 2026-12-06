@@ -1,0 +1,81 @@
+% AQFM paper in Elsevier's elsarticle class (e.g. Environmental Modelling & Software). Compile on Overleaf:
+% elsarticle and elsarticle-harv are part of TeX Live. Same sections, tables, figures and bibliography as main.tex
+% (main.tex stays the plain-article version that scripts/make_pdf.sh previews).
+% Before submitting: mark the corresponding author (see below), and change \journal{} if you choose another journal.
+\documentclass[preprint,12pt,authoryear]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{textcomp}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{lineno}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\appref}[1]{\ref{#1}}
+
+\journal{Environmental Modelling \& Software}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{A small probabilistic model for forecasting five air pollutants at city monitoring stations: tests in Delhi and transfer to Mumbai}
+
+\author[iiits]{Phalak Mehta}
+\ead{phalakmehta.v24@iiits.in}
+\author[iiits]{Subhojit Mandal\corref{cor1}}
+\ead{subhojit.m@iiits.in}
+\author[iiits]{Mainak Thakur}
+\ead{mainak.t@iiits.in}
+\cortext[cor1]{Corresponding author.}
+\affiliation[iiits]{organization={Computer Science \& Engineering Department, Indian Institute of Information Technology, Sri City},
+            addressline={630, Gnan Marg, Sricity, Sathyavedu},
+            city={Tirupati},
+            postcode={517646},
+            state={Andhra Pradesh},
+            country={India}}
+
+\begin{abstract}
+\input{sections/abstract_text}
+\end{abstract}
+
+% Highlights (also in highlights.txt, which Elsevier asks for as a separate file). If your elsarticle is older
+% than v3.3 and does not know this environment, delete it and upload highlights.txt instead.
+\begin{highlights}
+\item Six data and baseline flaws resolved in a reproducible Indian air-quality benchmark
+\item Compact 4.57M transformer forecasts five pollutants to 72\,h with calibrated ranges
+\item Beats fair XGBoost in 14 of 40 tests (11 after FDR) and deep baselines in 12 of 24
+\item Extreme GPD fit ($\xi=0.259$) reveals heavy tails; seasonal model cuts winter smog error
+\item Delhi pretraining boosts Mumbai forecasts with 1--3 months of data except PM$_{2.5}$
+\end{highlights}
+
+\begin{keyword}
+air quality forecasting \sep probabilistic forecasting \sep transformer \sep transfer learning \sep PM$_{2.5}$ \sep Delhi \sep Mumbai
+\end{keyword}
+
+\end{frontmatter}
+
+\linenumbers
+
+\input{sections/intro}
+
+\input{sections/data}
+
+\input{sections/model}
+
+\input{sections/testing}
+
+\input{sections/results_delhi}
+
+\input{sections/results_mumbai}
+
+\input{sections/discussion}
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{references}
+
+\input{sections/appendix}
+
+\end{document}

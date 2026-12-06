@@ -1,0 +1,22 @@
+% Section 3.10: Cross-city transfer learning from Delhi to Mumbai.
+
+\subsection{Cross-city transfer learning from Delhi to Mumbai}\label{sec:mumbai}
+
+To assess cross-city transferability under severe local data scarcity, Delhi-trained checkpoints were adapted to coastal Mumbai (28 monitoring stations, 181 test days spanning Jul--Dec 2024). Because the Mumbai dataset lacks NO telemetry and three future-weather channels, all Mumbai experiments operate without future weather using compact v2 (1.17M parameters, reconstructing NO$_2$ from NO$_x$) and evaluate PM$_{2.5}$, PM$_{10}$, O$_3$, and NO$_x$. Model selection on the Jan--Jun 2024 validation split selected frozen-backbone adaptation (updating 6.5\,\% of weights) at 1 and 3 months, and full-parameter fine-tuning at 6 and 12 months (Table~\ref{tab:mumbai}, Fig.~\ref{fig:mumbai}).
+
+\input{tables/tab_mumbai}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_mumbai.pdf}
+\caption{Mumbai test (Jul--Dec 2024): 24\,h MAE versus months of local Mumbai training data, evaluated on identical forecast origins as Table~\ref{tab:mumbai}. Filled markers indicate statistically significant differences from the fine-tuned model ($p < 0.05$); open markers indicate non-significant differences. Zero-shot and persistence use no Mumbai training data. XGBoost (latest readings) at 1 month lies off-scale for PM$_{2.5}$ (24.39) and PM$_{10}$ (43.13).}
+\label{fig:mumbai}
+\end{figure*}
+
+\subsubsection{Zero-shot transfer vs low-data adaptation (1--3 months)}
+Zero-shot transfer from Delhi fails for Mumbai PM$_{2.5}$ (24\,h: 15.14 vs persistence 11.55\,\textmu g/m$^3$), whereas it outperforms persistence at three of four leads for PM$_{10}$ and O$_3$ and at $\ge 6$\,h for NO$_x$ (24\,h O$_3$: 5.89 vs 6.98). With only 1--3 months of local Mumbai observations, fine-tuning the Delhi-pretrained backbone markedly outperforms training from scratch across PM$_{10}$, O$_3$, and NO$_x$, achieving statistically significant gains in 18 of 24 comparisons (e.g., 3-month 24\,h PM$_{10}$: 24.18 vs 26.55, $p = 0.002$) and surpassing local XGBoost in 23 of 24 comparisons (XGBoost 38.67). For PM$_{2.5}$, fine-tuning improves sharply at 1\,h with 1 month of local data (5.86 vs 10.89 from scratch, $p = 0.002$), matches scratch at 24\,h (12.23 vs 12.35, $p = 0.863$), and trails at 72\,h (15.04 vs 13.94, $p = 0.005$).
+
+\subsubsection{Full annual adaptation (6--12 months), persistence, and joint training}
+Once 6--12 months of local Mumbai observations become available, training from scratch overtakes fine-tuning for PM$_{2.5}$ (12-month 24\,h: 11.22 vs 11.77, $p = 0.028$), whereas fine-tuning preserves an advantage across PM$_{10}$, O$_3$, and NO$_x$ in 11 of 24 comparisons across the 6- and 12-month regimes combined (4 of 12 at 12 months alone) and outperforms XGBoost in 19 of 24 comparisons (8 of 12 at 12 months alone). Persistence remains notably competitive for Mumbai PM$_{2.5}$ (1\,h: 4.40 vs 5.39 from scratch; 24\,h: 11.55 vs 11.22), likely reflecting both smoother monsoon particulate variance and residual unflagged fills in the inherited Mumbai record; conversely, fine-tuned AQFM beats persistence in all 36 comparisons from 6\,h onward across PM$_{10}$, O$_3$, and NO$_x$ ($p \le 0.043$). Joint multi-city training on Delhi + Mumbai (2023) yields 11.93\,\textmu g/m$^3$ on Mumbai PM$_{2.5}$ (versus 11.81 for unfrozen fine-tuning and 11.28 for from-scratch training on individual run sets, slightly trailing both) while slightly degrading Delhi (39.43 vs 38.43). Across Mumbai experiments, overall 24\,h 90\,\% empirical coverage remains well-calibrated at 0.876--0.934.
+
+Physically, this sharp divergence between PM$_{2.5}$ and coarse or gaseous pollutants stems from contrasting atmospheric regimes rather than optimization instability. Universal diurnal solar forcing, O$_3$--NO$_x$ photochemical kinetics, and mechanical dust suspension (PM$_{10}$) share transferable structural dynamics across urban basins. Conversely, fine PM$_{2.5}$ composition and vertical dispersion differ fundamentally between landlocked continental Delhi (winter thermal inversions and agricultural secondary aerosols) and coastal Mumbai (sea-breeze ventilation, high marine humidity, and monsoon scavenging), causing continental PM$_{2.5}$ priors to induce negative transfer once a full annual local cycle is available.

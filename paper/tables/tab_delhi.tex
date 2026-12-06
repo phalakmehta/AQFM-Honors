@@ -1,0 +1,42 @@
+\begin{table*}[t]
+\centering
+\small
+\caption{Delhi 2025 test: mean absolute error on strictly identical forecast origins (\textmu g/m$^3$; NO$_x$ in ppb). AQFM denotes the 3-seed ensemble of v2-M with direct NO$_2$ prediction. XGBoost uses the latest valid observation for every input; ``as published'' refers to the starting baseline whose newest pollutant observation precedes the forecast origin by 1\,h (Section~\ref{sec:testing}). $^{*}$: difference relative to AQFM is statistically significant (Diebold--Mariano test on daily means, unadjusted two-sided $p < 0.05$). Under Benjamini--Hochberg false discovery rate control across all 40 comparisons ($q = 0.05$), 11 differences against XGBoost remain significant (including PM$_{2.5}$ at 6\,h without future weather, adjusted $p = 0.028$). Bold denotes the lowest error in each block and column. For NO$_2$, the earlier v2-M reconstructing NO$_2$ stoichiometrically from NO$_x$ and the NO fraction is also shown.}
+\label{tab:delhi}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrr}
+\toprule
+ & & \multicolumn{4}{c}{With future ERA5 weather} & \multicolumn{4}{c}{No future weather} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-10}
+Pollutant & Model & 1 h & 6 h & 24 h & 72 h & 1 h & 6 h & 24 h & 72 h \\
+\midrule
+PM$_{2.5}$ & AQFM v2-M & 15.80 & 27.79 & \textbf{32.17} & \textbf{36.33} & 15.86 & \textbf{27.81} & \textbf{37.67} & \textbf{42.15} \\
+ & XGBoost & \textbf{15.49} & \textbf{27.69} & 33.23 & 36.61 & \textbf{15.68} & 29.19$^{*}$ & 38.07 & 43.56 \\
+ & XGBoost, as published & 17.97$^{*}$ & 28.62 & 33.43 & 36.53 & 18.23$^{*}$ & 30.01$^{*}$ & 38.39 & 43.79 \\
+ & Persistence & 15.90 & 35.58$^{*}$ & 43.84$^{*}$ & 54.62$^{*}$ & 15.90 & 35.58$^{*}$ & 43.84$^{*}$ & 54.62$^{*}$ \\
+\midrule
+PM$_{10}$ & AQFM v2-M & \textbf{29.00} & \textbf{45.73} & \textbf{59.03} & \textbf{65.51} & \textbf{28.72} & \textbf{46.37} & \textbf{72.27} & \textbf{80.63} \\
+ & XGBoost & 29.34 & 45.85 & 60.93 & 67.07 & 29.75 & 48.17$^{*}$ & 72.73 & 83.48 \\
+ & XGBoost, as published & 34.32$^{*}$ & 47.18 & 61.90$^{*}$ & 67.18 & 34.63$^{*}$ & 49.63$^{*}$ & 73.54 & 83.16 \\
+ & Persistence & 31.28 & 71.50$^{*}$ & 84.63$^{*}$ & 106.48$^{*}$ & 31.28 & 71.50$^{*}$ & 84.63$^{*}$ & 106.48$^{*}$ \\
+\midrule
+O$_3$ & AQFM v2-M & 5.09 & \textbf{6.51} & \textbf{8.88} & \textbf{9.64} & 5.11 & \textbf{7.07} & \textbf{9.73} & \textbf{10.62} \\
+ & XGBoost & 5.19 & 6.86$^{*}$ & 9.18 & 10.08$^{*}$ & 5.22 & 7.13 & 10.16$^{*}$ & 11.23$^{*}$ \\
+ & XGBoost, as published & 6.18$^{*}$ & 7.09$^{*}$ & 9.20$^{*}$ & 10.01$^{*}$ & 6.29$^{*}$ & 7.46$^{*}$ & 10.10$^{*}$ & 11.18$^{*}$ \\
+ & Persistence & \textbf{4.98} & 7.88$^{*}$ & 11.61$^{*}$ & 13.81$^{*}$ & \textbf{4.98} & 7.88$^{*}$ & 11.61$^{*}$ & 13.81$^{*}$ \\
+\midrule
+NO$_x$ & AQFM v2-M & 11.92 & \textbf{15.87} & \textbf{25.14} & \textbf{27.54} & \textbf{12.02} & \textbf{17.38} & \textbf{29.99} & \textbf{32.97} \\
+ & XGBoost & \textbf{11.73} & 16.46$^{*}$ & 26.60$^{*}$ & 29.09$^{*}$ & \textbf{12.02} & 18.42$^{*}$ & 32.37$^{*}$ & 36.97$^{*}$ \\
+ & XGBoost, as published & 15.08$^{*}$ & 17.24$^{*}$ & 26.55$^{*}$ & 29.33$^{*}$ & 15.54$^{*}$ & 19.26$^{*}$ & 32.37$^{*}$ & 37.05$^{*}$ \\
+ & Persistence & 12.55$^{*}$ & 25.45$^{*}$ & 36.63$^{*}$ & 44.74$^{*}$ & 12.55$^{*}$ & 25.45$^{*}$ & 36.63$^{*}$ & 44.74$^{*}$ \\
+\midrule
+NO$_2$ & AQFM v2-M & 7.73 & \textbf{9.31} & \textbf{12.87} & \textbf{14.73} & \textbf{7.68} & \textbf{9.57} & 14.23 & \textbf{16.52} \\
+ & XGBoost & \textbf{7.67} & 9.65$^{*}$ & 12.94 & 15.06 & 7.74 & 9.96$^{*}$ & \textbf{14.12} & 16.78 \\
+ & XGBoost, as published & 9.03$^{*}$ & 9.90$^{*}$ & 13.14 & 15.06 & 9.11$^{*}$ & 10.21$^{*}$ & 14.30 & 16.75 \\
+ & Persistence & 8.52$^{*}$ & 16.60$^{*}$ & 15.86$^{*}$ & 19.62$^{*}$ & 8.52$^{*}$ & 16.60$^{*}$ & 15.86$^{*}$ & 19.62$^{*}$ \\
+ & AQFM v2-M, NO$_2$ rebuilt & 9.91$^{*}$ & 10.84$^{*}$ & 15.21$^{*}$ & 16.93$^{*}$ & 9.79$^{*}$ & 11.13$^{*}$ & 15.92$^{*}$ & 17.93$^{*}$ \\
+\bottomrule
+\end{tabular}%
+}
+\par\smallskip\footnotesize Forecasts compared per cell: 10,297 to 12,607, on 362 test days.
+\end{table*}

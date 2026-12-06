@@ -1,0 +1,55 @@
+% Section 2: Materials and methods (Study area, Problem definition, Dataset & Data Quality Audit).
+
+\section{Materials and methods}\label{sec:methods}
+
+\subsection{Study area}\label{sec:study_area}
+
+The primary study region is the National Capital Territory of Delhi ($28.47^\circ\text{--}28.82^\circ\,\mathrm{N}$, $76.93^\circ\text{--}77.32^\circ\,\mathrm{E}$), a densely populated, landlocked megacity in the Indo-Gangetic Plain that experiences acute seasonal particulate and photochemical pollution episodes (Fig.~\ref{fig:maps}a). Across Delhi, 37 Central Pollution Control Board (CPCB) continuous ambient air quality monitoring stations (CAAQMS) span heterogeneous urban micro-environments, encompassing congested traffic corridors, industrial estates, high-density residential zones, and institutional green belts. Situated in a subtropical continental climate, Delhi undergoes four distinct air-quality regimes: \emph{Winter} (Dec--Feb), marked by nocturnal radiative cooling, shallow planetary boundary layer height (BLH), and severe secondary aerosol stagnation; \emph{Summer} (Mar--May), characterized by convective boundary-layer deepening and long-range mineral dust transport elevating PM$_{10}$; \emph{Monsoon} (Jun--Sep), governed by wet precipitation scavenging and minimal particulate loadings; and \emph{Post-Monsoon} (Oct--Nov), defined by abrupt wind stagnation, agricultural crop-residue burning plumes from neighboring states, and festive emissions.
+
+To examine cross-city generalizability under contrasting atmospheric and geographical conditions, model transfer is evaluated on coastal Mumbai ($18.90^\circ\text{--}19.38^\circ\,\mathrm{N}$, $72.81^\circ\text{--}72.94^\circ\,\mathrm{E}$; 28 monitoring stations, Fig.~\ref{fig:maps}b). Unlike inland continental Delhi, Mumbai occupies a coastal peninsula shaped by diurnal land--sea breeze circulations, persistently elevated ambient relative humidity, marine boundary layer ventilation, and intense monsoon precipitation, yielding markedly lower baseline particulate concentrations and distinct aerosol composition.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_maps.pdf}
+\caption{(a, b) Spatial distribution of continuous monitoring stations in Delhi (37 stations) and Mumbai (28 stations). (c) Chronological training, validation, and held-out test splits for the primary Delhi 2025 benchmark, the 2024 second-year validation, and the Mumbai data-scarcity transfer experiments.}
+\label{fig:maps}
+\end{figure}
+
+\subsection{Problem definition}\label{sec:problem_def}
+
+We formulate city-scale multi-pollutant forecasting as a conditional, multi-horizon probabilistic mapping over an irregular spatial monitoring graph. Let $G = (V, E, \mathbf{A})$ denote the urban station network, where $V = \{v_0, \dots, v_{N_{\text{st}}-1}\}$ represents the set of monitoring stations and edges connect a target anchor station ($s=0$) to up to $11$ nearest neighboring stations within a 100\,km radius ($S \le 12$), weighted by atmospheric transport attributes $\mathbf{A}_{ij}$ (inter-station distance and wind-bearing alignment). For a forecast origin $t_0$, let $\mathbf{X}_{t_0} \in \mathbb{R}^{B \times S \times C \times T}$ denote the historical context spanning $T = 512$ 15-minute steps (128\,h) across $C = 20$ input channels (pollutants, surface meteorology, BLH, and derived stoichiometric ratios), paired with a binary visibility mask $\mathbf{M}_{t_0} \in \{0, 1\}^{B \times S \times C \times T}$ distinguishing valid sensor observations ($m_{s,c,t} = 1$) from outages ($m_{s,c,t} = 0$).
+
+Given historical context $(\mathbf{X}_{t_0}, \mathbf{M}_{t_0})$, static station descriptors $\mathbf{s} \in \mathbb{R}^{S \times 4}$, optional numerical weather inputs $\mathbf{W}_{t_0+1:t_0+H}$ over the future horizon $H = 288$ steps (72\,h), and the forecast origin's discrete seasonal regime index $s_{\text{regime}} \in \{0, 1, 2, 3\}$ (in v2-M-S), the objective is to learn a parameterized probabilistic mapping $F_W$ producing joint 15-minute predictive density parameters $(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\sigma})$ for five regulated pollutants (PM$_{2.5}$, PM$_{10}$, O$_3$, NO$_x$, and NO$_2$) at the anchor station:
+\begin{equation}
+\hat{p}\left(\mathbf{Y}_{t_0+1:t_0+H}\,\middle|\,\mathbf{X}_{t_0}, \mathbf{M}_{t_0}, \mathbf{s}, \mathbf{W}_{t_0+1:t_0+H}, s_{\text{regime}}, G\right) = F_W\left(\mathbf{X}_{t_0}, \mathbf{M}_{t_0}, \mathbf{s}, \mathbf{W}_{t_0+1:t_0+H}, s_{\text{regime}}, G\right).
+\label{eq:prob_def}
+\end{equation}
+Simultaneously, by querying negative time offsets $h \in [-T, 0)$, the same architecture performs historical sensor-outage imputation within the context window.
+
+\subsection{Dataset and data quality audit}\label{sec:data}
+
+\subsubsection{Delhi benchmark dataset}
+
+We curate 15-minute observations across all 37 Delhi CAAQMS stations spanning 1 January 2018 to 31 December 2025 ($280,512$ time steps per station; $10,378,944$ total station-timesteps) from the CPCB portal~\citep{cpcb_ccr}. Each station records nine criteria and trace pollutants (PM$_{2.5}$, PM$_{10}$, NO$_2$, NO$_x$, NO, O$_3$, SO$_2$, NH$_3$, CO), benzene, and seven surface meteorological attributes (Table~\ref{tab:dataset}). Due to intermittent sensor maintenance and telemetry drops, pollutant observations contain missing intervals (for instance, PM$_{2.5}$ is observed in 86.1\,\% of steps overall, improving from 74.7\,\% in 2018 to 92.4\,\% in 2025).
+
+To ensure complete meteorological representation and supply hourly Planetary Boundary Layer Height (BLH), we incorporate ERA5 atmospheric reanalysis~\citep{hersbach2020era5} interpolated to each station coordinate and 15-minute timestamp. ERA5 fills missing station meteorological records and provides optional future-weather covariates. Because ERA5 reflects realized historical atmospheric states rather than operational numerical weather prediction (NWP) outputs, experiments incorporating future ERA5 serve as a meteorological upper bound, whereas experiments omitting future weather establish the realistic operational baseline. Static geographic descriptors---elevation, 1\,km built-up and green land-cover fractions, and coastline distance---are extracted uniformly for every station from Copernicus GLO-30~\citep{copdem}, ESA WorldCover~\citep{zanaga2022worldcover}, and Natural Earth~\citep{naturalearth}. The dataset is partitioned chronologically into training (2018--2023), validation and model selection (2024), and held-out evaluation (2025, comprising 362 midnight forecast origins and 13,394 station-day test windows; Fig.~\ref{fig:maps}c).
+
+\input{tables/tab_dataset}
+
+\subsubsection{Problems found and fixed in the benchmark}\label{sec:bugs}
+
+Prior to model training, an exhaustive audit of our inherited preprocessing pipeline and baseline implementations uncovered six critical defects, each capable of materially distorting model comparisons:
+\begin{enumerate}
+    \item \textit{Multi-year ERA5 interpolation gap:} ERA5 archives for April 2017--December 2020 were absent on disk, causing the preprocessing script to linearly interpolate across a multi-year gap and corrupt meteorological inputs throughout 2018--2020. We re-downloaded the complete archive and restricted temporal interpolation strictly to intra-hour intervals.
+    \item \textit{UTC--IST timezone misalignment:} ERA5 (UTC) and CPCB (Indian Standard Time, UTC+05:30) records had been merged without timezone conversion, shifting diurnal solar radiation and boundary-layer cycles by 5\,h~30\,min.
+    \item \textit{Mixed barometric pressure units:} Although nominally labelled in mmHg, 5,410,316 of 5,930,665 pressure records (91.2\,\%) were logged in hPa; values exceeding 900 were converted using the exact physical factor $0.750062$.
+    \item \textit{Target-time PM$_{10}$ leakage in XGBoost:} The starting XGBoost baseline constrained PM$_{2.5}$ predictions using observed PM$_{10}$ at the forecast target timestamp---an oracle quantity unavailable at inference. Eliminating this leak and correcting ERA5 alignment raised XGBoost's 24\,h PM$_{2.5}$ MAE from 36.15 to 38.63\,\textmu g/m$^3$, whereas PM$_{10}$ shifted by at most 0.53\,\textmu g/m$^3$.
+    \item \textit{Future-value leakage in seasonal naive:} The inherited seasonal naive baseline inadvertently indexed an observation 48\,h \emph{after} the forecast origin when scoring 72\,h horizons, artificially inflating its apparent accuracy.
+    \item \textit{Stale lag indexing in XGBoost:} The starting XGBoost implementation ingested its newest pollutant reading 1\,h prior to forecast origin (45\,min staler than AQFM and persistence) and encoded missing inputs as zero. We aligned all lags to the latest valid reading (looking back up to 7 days) and report both the input-aligned fair XGBoost and the original configuration.
+\end{enumerate}
+
+\subsubsection{Mumbai dataset curation and CPCB portal governance audit}
+
+For cross-city transfer evaluation, we curated an hourly Mumbai dataset across 28 monitoring stations covering 2023--2024 (17,544 hours), encompassing PM$_{2.5}$, PM$_{10}$, NO$_2$, NO$_x$, O$_3$, four surface meteorological variables, and five ERA5 fields (lacking NO, SO$_2$, NH$_3$, CO, benzene, and three future-weather channels). Because the raw array had been pre-imputed via unrecorded forward-filling, runs of $\ge 3$ consecutive identical hourly readings were masked as synthetic fills (flagging 16.3\,\% of PM$_{2.5}$ and 13.8--15.3\,\% of PM$_{10}$, O$_3$, and NO$_x$ hours), 8 stuck meteorological sensors were removed, ERA5 timestamps were aligned to IST, and verified CPCB coordinates were assigned to 19 matched stations. Mumbai models are trained on the final 1, 3, 6, or 12 months of 2023, validated on Jan--Jun 2024, and evaluated on Jul--Dec 2024 (181 daily forecast origins; Fig.~\ref{fig:maps}c).
+
+To examine extending this multi-city benchmark directly from live public telemetry for 2018--2025, we audited the live CPCB CCR web portal (\url{https://airquality.cpcb.gov.in/ccr/}) and developed a schema-normalized ingestion module (\texttt{data\_pipeline/scrape\_cpcb.py}). Our inspection confirmed that although historical observations are displayed within an Angular single-page application backed by MapMyIndia APIs, programmatic endpoints (\texttt{/insight\_proxy\_api\_v2\_0/service.php}) enforce JWT bearer tokens (\texttt{ccr\_refresh\_token}) and interactive CAPTCHA challenges (\texttt{captchaFormConfig}), rejecting unauthenticated requests (HTTP 401/403 or server errors). Consistent with responsible environmental software governance, our ingestion module enforces rate limiting, exact 26-column Delhi schema normalization, and explicit detection and halting upon encountering CAPTCHA or authentication barriers rather than attempting circumvention.

@@ -1,0 +1,33 @@
+\begin{table}[h]
+\centering
+\small
+\caption{Architectural, optimization, and runtime settings of the primary AQFM v2-M configuration (retrieved from its saved configuration; the earlier variant differs only by forecasting the NO fraction in place of direct NO$_2$).}
+\label{tab:settings}
+\begin{tabular}{p{0.45\columnwidth}p{0.45\columnwidth}}
+\toprule
+Setting & Value \\
+\midrule
+Stations per sample & anchor + up to 11, within 100 km \\
+Input channels per station & 20 \\
+Past window & 128 h (32 patches of 16 steps) \\
+Forecast window & 72 h (18 patches) \\
+Vector size, heads, feed-forward size & 256, 8, 512 \\
+Encoder blocks; decoder layers & 2; 2 \\
+Summary vectors per station & 8 \\
+Position scale; distance kernels (km) & 25; 3 / 10 / 40 \\
+Mixture components & 3 \\
+Targets & PM10, PM\_FRAC, NOx, NO2, Ozone, SO2, CO, NH3 \\
+Loss weights: NLL, CRPS, sample CRPS & 1, 0.5, 0.25 \\
+Hiding in training: none / outage / pollutant subset & 0.5 / 0.35 / 0.15 \\
+Neighbour dropout: share of samples; share hidden & 0.3; 0.3 to 0.7 \\
+Dropout & 0.3 \\
+Optimiser; learning rate; warm-up; weight decay & AdamW; 3e-4; 2,000 steps; 0.05 \\
+Batch size; maximum steps & 8; 12,000 \\
+Validation: every; windows; patience & 1,000 steps; 512; 3 checks \\
+Samples per forecast (point forecast = median) & 200 nominal (201 pooled across 3 seeds: 67 per seed) \\
+Parameters: v2-M; v2-M-S; v2; v1 & 4,572,219; 4,574,267 (+0.04\%); 1,172,271; 23,801,736 \\
+Training time (12,000 steps, RTX 4000 Ada) & v2-M: $\sim 30.0$\,min; v2-M-S: $\sim 32.3$\,min ($0.15\text{--}0.16$\,s/step) \\
+Inference latency (72\,h, 200 MC draws) & Single model: $3.1$\,ms batched ($12.4$\,ms single); 3-seed ensemble: $9.4$\,ms \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,33 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Mumbai test (July--December 2024): 24\,h MAE on strictly identical forecast origins (\textmu g/m$^3$; NO$_x$ in ppb) as a function of Mumbai training months. Fine-tuned denotes the Delhi v2 checkpoint adapted with a frozen backbone (1 and 3 months) or full-parameter fine-tuning (6 and 12 months), selected on validation; frozen-backbone results are also shown at 6 and 12 months. From-scratch and XGBoost baselines are trained on the same months, with XGBoost using the latest available observation for every input. $^{*}$: significantly different from the fine-tuned model (Diebold--Mariano test, $p < 0.05$). Bold indicates the lowest error in each row.}
+\label{tab:mumbai}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrr}
+\toprule
+Pollutant & Months & Fine-tuned & Backbone frozen & From scratch & XGBoost & Persistence \\
+\midrule
+PM$_{2.5}$ & 1 & 12.23 & -- & 12.35 & 24.39$^{*}$ & \textbf{11.55}$^{*}$ \\
+ & 3 & 12.00 & -- & 12.74 & 17.34$^{*}$ & \textbf{11.55} \\
+ & 6 & 11.91 & 12.21$^{*}$ & \textbf{11.49} & 12.82 & 11.55 \\
+ & 12 & 11.77 & 12.28$^{*}$ & \textbf{11.22}$^{*}$ & 12.18 & 11.55 \\
+\midrule
+PM$_{10}$ & 1 & \textbf{24.51} & -- & 26.55$^{*}$ & 43.13$^{*}$ & 26.57$^{*}$ \\
+ & 3 & \textbf{24.18} & -- & 26.55$^{*}$ & 38.67$^{*}$ & 26.57$^{*}$ \\
+ & 6 & 24.26 & \textbf{24.24} & 25.48$^{*}$ & 28.36$^{*}$ & 26.57$^{*}$ \\
+ & 12 & 24.21 & \textbf{24.14} & 24.79 & 27.77$^{*}$ & 26.57$^{*}$ \\
+\midrule
+O$_3$ & 1 & \textbf{5.94} & -- & 7.65$^{*}$ & 9.50$^{*}$ & 6.98$^{*}$ \\
+ & 3 & \textbf{5.94} & -- & 6.17$^{*}$ & 7.76$^{*}$ & 6.98$^{*}$ \\
+ & 6 & \textbf{5.90} & 5.92 & 5.99 & 6.88$^{*}$ & 6.98$^{*}$ \\
+ & 12 & \textbf{5.94} & 5.96 & 6.05 & 6.49$^{*}$ & 6.98$^{*}$ \\
+\midrule
+NO$_x$ & 1 & \textbf{8.53} & -- & 9.62$^{*}$ & 12.85$^{*}$ & 9.26$^{*}$ \\
+ & 3 & \textbf{8.62} & -- & 9.15$^{*}$ & 12.39$^{*}$ & 9.26$^{*}$ \\
+ & 6 & \textbf{8.57} & 8.60 & 9.20$^{*}$ & 9.79$^{*}$ & 9.26$^{*}$ \\
+ & 12 & \textbf{8.55} & 8.61 & 8.77$^{*}$ & 9.24$^{*}$ & 9.26$^{*}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

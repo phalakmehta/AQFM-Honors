@@ -1,0 +1,40 @@
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Delhi 2025 test: Root Mean Square Error (RMSE, \textmu g/m$^3$; NO$_x$ in ppb) across all leads and Normalized RMSE at 24\,h ($\mathrm{NRMSE}_{24} = \mathrm{RMSE}_{24}/\mathrm{SD}_{\text{test}}$). Test-year standard deviations are 91.82 (PM$_{2.5}$), 137.32 (PM$_{10}$), 42.13 (O$_3$), 49.27 (NO$_x$), and 34.18 (NO$_2$).}
+\label{tab:rmse}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrrrrrrrrr}
+\toprule
+ & & \multicolumn{5}{c}{With future ERA5 weather} & \multicolumn{5}{c}{No future weather} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-12}
+Pollutant & Model & 1\,h & 6\,h & 24\,h & 72\,h & NRMSE$_{24}$ & 1\,h & 6\,h & 24\,h & 72\,h & NRMSE$_{24}$ \\
+\midrule
+PM$_{2.5}$ & AQFM v2-M & 33.71 & 47.04 & \textbf{55.07} & 62.73 & \textbf{0.600} & 34.35 & 47.56 & 63.64 & 70.95 & 0.693 \\
+ & AQFM v2-M-S (Seasonal) & 33.85 & 47.07 & 55.36 & 63.02 & 0.603 & 34.49 & 47.69 & \textbf{63.13} & \textbf{70.81} & \textbf{0.688} \\
+ & XGBoost (published lags) & 35.14 & \textbf{46.19} & 57.54 & \textbf{62.07} & 0.627 & 35.26 & 48.67 & 66.00 & 72.64 & 0.719 \\
+ & Persistence & \textbf{29.85} & 60.85 & 75.85 & 92.13 & 0.826 & \textbf{29.85} & 60.85 & 75.85 & 92.13 & 0.826 \\
+ & PatchTST & --- & --- & --- & --- & --- & 33.82 & \textbf{47.31} & 64.39 & 72.36 & 0.701 \\
+ & E-STGCN & --- & --- & --- & --- & --- & 29.99 & 48.62 & 63.61 & 72.24 & 0.693 \\
+ & IBM TTM & --- & --- & --- & --- & --- & 38.23 & 51.56 & 65.93 & 71.17 & 0.718 \\
+\midrule
+PM$_{10}$ & AQFM v2-M & \textbf{49.50} & \textbf{69.87} & \textbf{84.82} & \textbf{94.22} & \textbf{0.618} & 49.45 & \textbf{70.99} & 103.30 & \textbf{113.44} & 0.752 \\
+ & AQFM v2-M-S (Seasonal) & 49.52 & 69.96 & 85.59 & 94.85 & 0.623 & \textbf{49.36} & 71.12 & 103.34 & 114.13 & 0.753 \\
+ & XGBoost (published lags) & 57.59 & 72.89 & 88.86 & 96.27 & 0.647 & 58.46 & 75.39 & 105.49 & 116.23 & 0.768 \\
+ & Persistence & 52.39 & 106.03 & 124.50 & 150.90 & 0.907 & 52.39 & 106.03 & 124.50 & 150.90 & 0.907 \\
+ & PatchTST & --- & --- & --- & --- & --- & 52.03 & 71.79 & 105.83 & 117.81 & 0.771 \\
+ & E-STGCN & --- & --- & --- & --- & --- & 50.49 & 72.84 & \textbf{102.94} & 116.16 & \textbf{0.750} \\
+ & IBM TTM & --- & --- & --- & --- & --- & 60.12 & 77.76 & 106.09 & 114.59 & 0.773 \\
+\midrule
+O$_3$ & AQFM v2-M & 12.15 & \textbf{13.00} & 16.78 & \textbf{17.58} & 0.398 & 12.15 & 14.16 & 18.22 & 19.20 & 0.433 \\
+ & AQFM v2-M-S (Seasonal) & \textbf{12.10} & 13.04 & \textbf{16.72} & 17.60 & \textbf{0.397} & \textbf{12.14} & \textbf{14.00} & \textbf{18.15} & \textbf{19.11} & \textbf{0.431} \\
+\midrule
+NO$_x$ & AQFM v2-M & \textbf{22.79} & \textbf{31.27} & \textbf{44.38} & \textbf{49.38} & \textbf{0.901} & \textbf{23.05} & 34.47 & \textbf{53.12} & \textbf{58.32} & \textbf{1.078} \\
+ & AQFM v2-M-S (Seasonal) & 22.81 & 31.75 & 44.58 & 49.67 & 0.905 & 23.06 & \textbf{34.46} & 53.57 & 58.91 & 1.087 \\
+\midrule
+NO$_2$ & AQFM v2-M & 13.71 & \textbf{16.57} & \textbf{19.15} & \textbf{21.85} & \textbf{0.560} & \textbf{13.79} & \textbf{16.91} & \textbf{21.08} & \textbf{24.10} & \textbf{0.617} \\
+ & AQFM v2-M-S (Seasonal) & \textbf{13.69} & 16.63 & 19.27 & 21.86 & 0.564 & 13.82 & 17.02 & 21.10 & 24.16 & 0.617 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

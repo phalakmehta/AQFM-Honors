@@ -1,0 +1,68 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8pt}
+
+\begin{document}
+
+\today
+
+\textbf{Prof.~Dan Ames}\\
+Editor-in-Chief, \textit{Environmental Modelling \& Software}\\
+Elsevier
+
+\vspace{1em}
+\textbf{Subject:} Submission of original research manuscript: \textit{``A small probabilistic model for forecasting five air pollutants at city monitoring stations: tests in Delhi and transfer to Mumbai''}
+
+Dear Prof.~Ames and Editorial Board,
+
+We are pleased to submit our original research manuscript entitled \textbf{``A small probabilistic model for forecasting five air pollutants at city monitoring stations: tests in Delhi and transfer to Mumbai''} for consideration as a research article in \textit{Environmental Modelling \& Software}.
+
+Declining urban air quality poses severe risks to public health, environmental sustainability, and urban governance, creating an urgent demand for reliable, actionable multi-pollutant forecasting software. While data-driven machine learning models are increasingly adopted for urban air quality prediction, published benchmarks frequently suffer from subtle preprocessing artifacts, unrealistic evaluation protocols, and deterministic point forecasts that conceal predictive uncertainty during severe pollution episodes. In this manuscript, we present \textbf{AQFM} (Air Quality Foundation Model), a compact, multi-species probabilistic spatio-temporal transformer (4.57 million parameters) designed for continuous ambient air quality forecasting across urban monitoring networks.
+
+We believe that this work aligns closely with the core scope and editorial standards of \textit{Environmental Modelling \& Software} for the following reasons:
+
+\begin{enumerate}
+    \item \textbf{Methodological Auditing of Environmental Benchmarks:} Prior to model development, we conducted an exhaustive data and pipeline audit of the regional monitoring benchmark, uncovering and resolving six critical defects present in inherited workflows: unphysical linear interpolation across multi-year meteorological gaps, 5\,h~30\,min UTC--IST timezone misalignments, mixed barometric pressure units, stale lag indexing, target-time PM$_{10}$ leakage in XGBoost, and future ground-truth leakage in the seasonal naive baseline. We demonstrate that each defect materially alters comparative rankings, thereby establishing a transparent, leakage-free benchmark for environmental software research.
+
+    \item \textbf{Calibrated Multi-Pollutant Probabilistic Forecasting:} Rather than constructing isolated univariate deterministic models, AQFM jointly forecasts five regulated criteria pollutants ($\mathrm{PM}_{2.5}$, $\mathrm{PM}_{10}$, $\mathrm{O}_3$, $\mathrm{NO}_x$, and $\mathrm{NO}_2$) across horizons from 1 to 72 hours ahead. By parameterizing flexible 3-component Gaussian mixture distributions alongside lightweight discrete seasonal-regime adaptation (+2,048 parameters), the framework achieves well-calibrated empirical prediction intervals (87.4--93.8\,\% empirical coverage for nominal 90\,\% intervals) and reduces winter peak-smog error by up to 2.35\,\textmu g/m$^3$ at 3.1\,ms/window inference latency.
+
+    \item \textbf{Statistically Rigorous Benchmarking and Extreme-Value Diagnostics:} We evaluate AQFM against an input-aligned XGBoost baseline and three recent deep-learning architectures (PatchTST, E-STGCN, and TTM) on strictly identical test origins. Using Diebold--Mariano tests with Newey--West variance and Benjamini--Hochberg false discovery rate (FDR) control across all 40 lead-target comparisons, we demonstrate that AQFM is never significantly worse than a fair baseline and achieves statistically significant gains in 14 comparisons (11 surviving FDR control), particularly for photochemically coupled gases and 6\,h particulate forecasts, while reducing 1\,h $\mathrm{PM}_{10}$ RMSE by over 8\,\textmu g/m$^3$. Furthermore, AQI-band stratification shows that 60.7--63.1\,\% of cumulative error arises in Very Poor and Severe hours (34.0\,\% of test cases), and Peaks-Over-Threshold Generalized Pareto modeling ($\xi = 0.2593$) confirms a heavy-tailed Fr\'echet error regime during extreme episodes.
+
+    \item \textbf{Cross-City Transferability and Physical Regime Boundaries:} We systematically examine transfer learning from continental Delhi (37 stations) to coastal Mumbai (28 stations). Our findings demonstrate that Delhi pretraining provides substantial sample-efficiency gains under severe data scarcity (1--3 months) for $\mathrm{PM}_{10}$, $\mathrm{O}_3$, and $\mathrm{NO}_x$, while delineating physical regime limits: distinct marine boundary layer dynamics and coastal ventilation cause continental $\mathrm{PM}_{2.5}$ priors to exhibit negative transfer once a full annual cycle of local observations is available.
+
+    \item \textbf{Open Science and Software Reproducibility:} In accordance with the software availability policy of \textit{Environmental Modelling \& Software}, the complete source code, evaluation pipelines, figure generation scripts, and configuration files are openly available on GitHub under the permissive MIT licence (\url{https://github.com/phalakmehta/AQFM-Honors}, branch \texttt{aqfm-v2}). Trained PyTorch checkpoints and preprocessed evaluation splits will be permanently archived on Zenodo and Hugging Face Hub upon publication.
+\end{enumerate}
+
+This manuscript represents original work that has not been published previously and is not under consideration for publication elsewhere. All authors have reviewed and approved the manuscript and agree with its submission to \textit{Environmental Modelling \& Software}. The authors declare no competing financial or personal interests.
+
+Thank you very much for your time, consideration, and handling of our submission.
+
+\vspace{1.5em}
+Sincerely,
+
+\textbf{Phalak Mehta} (Lead Author)\\
+Undergraduate Honors Researcher\\
+Indian Institute of Information Technology Sri City, India\\
+Email: \texttt{phalakmehta.v24@iiits.in}
+
+\vspace{0.5em}
+\textbf{Subhojit Mandal, Ph.D.} (Corresponding Author)\\
+Assistant Professor\\
+Indian Institute of Information Technology Sri City, India\\
+Email: \texttt{subhojit.m@iiits.in}
+
+\vspace{0.5em}
+\textbf{Mainak Thakur, Ph.D.}\\
+Assistant Professor\\
+Indian Institute of Information Technology Sri City, India\\
+Email: \texttt{mainak.t@iiits.in}
+
+\end{document}
+

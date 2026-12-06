@@ -1,0 +1,36 @@
+% Section 2.5: Experimental protocol, baselines, evaluation metrics, and statistical testing.
+
+\subsection{Experimental protocol, baselines, and evaluation metrics}\label{sec:testing}
+
+\subsubsection{Forecasting protocol and baseline implementations}
+Every model issues one forecast per station per day at 00:00 IST using strictly causal historical inputs. Lead horizons of 1\,h, 6\,h, 24\,h, and 72\,h are scored on the 15-minute intervals stamped 00:45, 05:45, and 23:45 of Day 1 and Day 3 (with interval start-stamping verified against solar noon in \appref{app:timestamps}) wherever valid ground-truth observations exist. Each AQFM configuration pools 200 Monte Carlo draws equally across three random seeds.
+
+The proposed framework is benchmarked against three categories of baseline models: (i) \textbf{Persistence}, carrying forward the most recent valid observed concentration (looking back up to 7 days); (ii) \textbf{XGBoost}~\citep{chen2016xgboost}, trained independently per pollutant and lead across all stations using 8 lagged target values, pre-origin and 24\,h-lagged station meteorology, co-pollutant context (PM$_{10}$ for PM$_{2.5}$; PM$_{2.5}$ otherwise), calendar features, and optional target-time ERA5 covariates (reported both with latest-reading lag alignment and original lags); and (iii) three recent deep-learning architectures evaluated on PM$_{2.5}$ and PM$_{10}$ without future weather: \textbf{PatchTST}~\citep{nie2023patchtst} trained on identical windows and validation budgets, our re-implementation of \textbf{E-STGCN}~\citep{panja2024estgcn}, and zero-shot \textbf{TTM}~\citep{ekambaram2024ttm}. Classical seasonal naive and climatology baselines consistently underperformed no-weather AQFM at every particulate horizon and are omitted from the main comparison tables.
+
+\subsubsection{Evaluation metrics}\label{sec:metrics}
+To evaluate deterministic point accuracy, extreme-episode sensitivity, probabilistic calibration, and threshold exceedance detection across $N$ valid forecasts ($y_i$ denoting ground truth, $\hat{y}_i$ the median point forecast, and $F_i$ the predictive CDF), the following performance metrics are employed:
+\begin{enumerate}
+    \item \textbf{Mean Absolute Error (MAE):} $\mathrm{MAE} = \frac{1}{N}\sum_{i=1}^N |y_i - \hat{y}_i|$, serving as the primary symmetric accuracy metric in physical target units.
+    \item \textbf{Root Mean Square Error (RMSE) and Normalized RMSE (NRMSE):} $\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^N (y_i - \hat{y}_i)^2}$ and $\mathrm{NRMSE} = \mathrm{RMSE} / \mathrm{SD}_y$, penalizing large extreme-episode deviations and enabling cross-pollutant normalization relative to test-year standard deviation $\mathrm{SD}_y$.
+    \item \textbf{Continuous Ranked Probability Score (CRPS) and Empirical Coverage:} Assessing full predictive distribution calibration and sharpness~\citep{matheson1976crps,gneiting2007scoring} via $M$ Monte Carlo draws $X_m \sim F$:
+    \begin{equation}
+    \mathrm{CRPS}(F, y) \approx \frac{1}{M}\sum_{m=1}^{M}|X_m - y| - \frac{1}{2M(M-1)}\sum_{m,n=1}^{M}|X_m - X_n|.
+    \label{eq:crps}
+    \end{equation}
+    Nominal 90\,\% and 95\,\% empirical coverage measure the proportion of ground-truth observations falling within the predictive $[5\,\%, 95\,\%]$ and $[2.5\,\%, 97.5\,\%]$ quantiles.
+    \item \textbf{AQI Stratification and Threshold Exceedance Detection:} Following Indian National AQI breakpoints~\citep{cpcb2014aqi}---Good ($0\text{--}30$), Satisfactory ($30\text{--}60$), Moderate ($60\text{--}90$), Poor ($90\text{--}120$), Very Poor ($120\text{--}250$), and Severe ($>250$\,\textmu g/m$^3$)---we stratify 24\,h PM$_{2.5}$ MAE across categories and evaluate binary exceedance Precision, Recall, and F1 score across thresholds $\tau \in \{60, 90, 120, 250, 350\}$\,\textmu g/m$^3$.
+    \item \textbf{Peaks-Over-Threshold Generalized Pareto Distribution (GPD):} To quantify asymptotic tail risk for absolute errors $|e_i| > u$ exceeding the 95th percentile threshold $u$~\citep{coles2001evd}, we fit the GPD tail distribution:
+    \begin{equation}
+    G(z; \sigma, \xi) = 1 - \left(1 + \frac{\xi z}{\sigma}\right)^{-1/\xi}, \qquad z = |e| - u > 0,
+    \label{eq:gpd}
+    \end{equation}
+    where a positive shape parameter $\xi > 0$ characterizes a heavy-tailed Fr\'echet regime and yields $N$-event return error levels $R_N = u + \frac{\sigma}{\xi}\left[(N \cdot p_u)^\xi - 1\right]$ (with exceedance probability $p_u = 0.05$).
+\end{enumerate}
+
+\subsubsection{Statistical significance testing}
+All models are compared strictly on common valid forecast origins ($n=10{,}306$ at 24\,h PM$_{2.5}$ in Delhi across 362 days; $n=4{,}097$ across 181 days in Mumbai). Pairwise predictive accuracy differences are assessed using a two-sided Diebold--Mariano (DM) test~\citep{diebold1995dm} applied to daily mean absolute error differences $d_t$ with Newey--West heteroskedasticity- and autocorrelation-consistent (HAC) variance (lag 7 days~\citep{newey1987hac}):
+\begin{equation}
+\mathrm{DM} = \frac{\bar{d}}{\sqrt{\hat{V}/T}}, \qquad \hat{V} = \hat{\gamma}_0 + 2\sum_{k=1}^{7}\left(1-\frac{k}{8}\right)\hat{\gamma}_k.
+\label{eq:dm}
+\end{equation}
+Because the DM test weights each day equally, we additionally report 95\,\% confidence intervals obtained from a 7-day moving-block bootstrap~\citep{kunsch1989bootstrap}. Across the 40 pollutant--lead--weather comparisons against XGBoost, false discovery rate (FDR) is controlled via the Benjamini--Hochberg procedure ($q = 0.05$) and family-wise error rate (FWER) via Holm--Bonferroni correction ($\alpha = 0.05$)~\citep{holm1979simple}.

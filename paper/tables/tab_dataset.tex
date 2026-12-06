@@ -1,0 +1,22 @@
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Dataset variable list for the Delhi benchmark (2018--2025, 37 stations, 280,512 15-minute steps). Station meteorological gaps are filled using ERA5 reanalysis; Wind Speed (WS) and Direction (WD) are transformed into zonal ($U$) and meridional ($V$) components.}
+\label{tab:dataset}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lllll}
+\toprule
+Feature Group & Variables & Units & Source & Temporal Resolution \& Role \\
+\midrule
+Particulate Matter & PM$_{2.5}$, PM$_{10}$ & \textmu g/m$^3$ & CPCB & 15\,min; Input \& Target (86.1\,\%, 84.1\,\% obs.) \\
+Nitrogen Oxides & NO$_2$, NO, NO$_x$ & \textmu g/m$^3$ (NO$_2$, NO), ppb (NO$_x$) & CPCB & 15\,min; Input \& Target (85.8\,\%, 84.1\,\%, 85.5\,\% obs.) \\
+Gaseous Pollutants & O$_3$, SO$_2$, NH$_3$, CO & \textmu g/m$^3$ (mg/m$^3$ for CO) & CPCB & 15\,min; Input \& Target (83.6\,\%, 66.8\,\%, 66.8\,\%, 83.1\,\% obs.) \\
+Trace Hydrocarbon & Benzene & \textmu g/m$^3$ & CPCB & 15\,min; Input context only \\
+Surface Meteorology & AT, RH, WS, WD, SR, BP, TOT-RF & $^\circ$C, \%, m/s, deg, W/m$^2$, mmHg, mm & CPCB + ERA5 fill & 15\,min; Input \& optional future met. \\
+Boundary Layer & Planetary Boundary Layer Height (BLH) & m & ERA5 & 1\,h (interpolated to 15\,min); Input \& future met. \\
+Derived Ratios & $\mathrm{PM}_{2.5}/\mathrm{PM}_{10}$ share, $\mathrm{NO}/\mathrm{NO}_x$ share & Dimensionless (logit) & Computed & 15\,min; Stoichiometric targets \\
+Static Topology & Elevation, Built-up (1\,km), Green (1\,km), Coast dist. & m, fraction, fraction, km & GLO-30, WorldCover, NE & Static per station; Spatial MLP \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
