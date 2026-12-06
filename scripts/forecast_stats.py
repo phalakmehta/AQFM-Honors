@@ -16,6 +16,7 @@ origin and, for PM2.5, MAE and share of all absolute error by AQI band of the tr
 
 import argparse
 import json
+import os
 from datetime import datetime, timedelta
 from math import erf, sqrt
 
@@ -27,9 +28,18 @@ BANDS = {"Good": (0, 30), "Satisfactory": (30, 60), "Moderate": (60, 90), "Poor"
 EPOCH = datetime(2018, 1, 1)
 
 
+def _split_spec(spec):
+    if os.path.exists(spec):
+        return spec, ""
+    head, sep, tail = spec.rpartition(":")
+    if sep and not any(c in tail for c in ("/", "\\")):
+        return head, tail
+    return spec, ""
+
+
 def load(spec, target):
     """-> dict (anchor, origin) -> (pred[4], true[4], mask[4]); origin_hours by origin."""
-    path, _, method = spec.partition(":")
+    path, method = _split_spec(spec)
     f = np.load(path)
     if method:                                            # baseline file: columns are the 4 leads
         pred = f[f"{target}_{method}"]

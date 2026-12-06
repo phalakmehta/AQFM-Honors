@@ -98,3 +98,31 @@ def test_station_analysis_full_pipeline(tmp_path):
     md = format_markdown_report(results)
     assert "# Spatial Station Error Analysis" in md
     assert "Outlier Threshold" in md
+
+
+def test_station_analysis_handles_dropped_row_metadata(tmp_path):
+    """Align station indices to facts_df via coords + stations_df when a leading station was dropped."""
+    n_stations = 3
+    st_metrics = {
+        0: {"24h": {"MAE": 10.0, "RMSE": 12.0, "Bias": 0.0, "n": 10}},
+        1: {"24h": {"MAE": 20.0, "RMSE": 22.0, "Bias": 0.0, "n": 10}},
+        2: {"24h": {"MAE": 30.0, "RMSE": 32.0, "Bias": 0.0, "n": 10}},
+    }
+    stations_df = pd.DataFrame({
+        "station_id": ["alipur", "ashok_vihar", "aya_nagar", "bawana"],
+        "lat": [28.80, 28.69, 28.48, 28.78],
+        "lon": [77.14, 77.17, 77.13, 77.03],
+    })
+    facts_df = pd.DataFrame({
+        "station_id": ["alipur", "ashok_vihar", "aya_nagar", "bawana"],
+        "lat": [28.81, 28.70, 28.47, 28.77],
+        "lon": [77.15, 77.18, 77.11, 77.05],
+        "elevation_m": [210.0, 219.0, 263.0, 219.0],
+        "built_frac_1km": [0.28, 0.76, 0.29, 0.66],
+        "green_frac_1km": [0.13, 0.22, 0.65, 0.11],
+        "coast_km": [837.0, 827.0, 802.0, 828.0],
+    })
+    coords = stations_df.iloc[1:][["lat", "lon"]].values.astype(np.float32)
+    res = analyze_station_characteristics(st_metrics, facts_df, coords=coords, stations_df=stations_df)
+    assert [s["station_id"] for s in res["stations"]] == ["ashok_vihar", "aya_nagar", "bawana"]
+    assert res["stations"][0]["built_frac_1km"] == pytest.approx(0.76)

@@ -9,18 +9,18 @@ Target Pollutant: **PM2.5**
 
 | Station Index | Station ID | 24h MAE (µg/m³) | Elevation (m) | Built-up Share |
 |---|---|---|---|---|
-| 12 | Station 12 | 140.599 | 213.42523193359372 | 0.4352542209822502 |
-| 13 | Station 13 | 49.182 | 213.16873168945312 | 0.5983413461538462 |
+| 12 | Station 12 | 140.599 | 213.16873168945312 | 0.5983413461538462 |
+| 13 | Station 13 | 49.182 | 211.4210357666016 | 0.7338872346556526 |
 
 
 ### 2. Correlation of 24h Error with Station Characteristics
 
 | Characteristic | Spearman Rank Correlation (ρ) | p-value |
 |---|---|---|
-| elevation_m | 0.059 | 0.7443 |
-| built_frac_1km | -0.2218 | 0.2148 |
-| green_frac_1km | 0.0386 | 0.8311 |
-| coast_km | -0.1643 | 0.3609 |
+| elevation_m | -0.2285 | 0.201 |
+| built_frac_1km | 0.3561 | 0.0419 |
+| green_frac_1km | -0.2442 | 0.1709 |
+| coast_km | 0.407 | 0.0188 |
 
 
 ### 3. Error-Profile Station Clusters

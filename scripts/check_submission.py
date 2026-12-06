@@ -52,7 +52,7 @@ def git(*args):
 
 def check_manifest(m):
     print("Manifest: every result registered, with its models and the commits that made them")
-    on_disk = {os.path.relpath(p, ROOT) for pat in ("results/*.json", "baselines/results/*.json")
+    on_disk = {os.path.relpath(p, ROOT).replace("\\", "/") for pat in ("results/*.json", "baselines/results/*.json")
                for p in glob.glob(os.path.join(ROOT, pat))}
     listed = set(m["results"])
     report(not on_disk - listed, "every results file is in the manifest", ", ".join(sorted(on_disk - listed)))

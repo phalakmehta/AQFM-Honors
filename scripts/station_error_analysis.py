@@ -75,7 +75,47 @@ def per_station_metrics(forecast_dict, target="PM2.5", leads=("1h", "6h", "24h",
     return results
 
 
-def analyze_station_characteristics(station_metrics, facts_df, coords=None, target_lead="24h"):
+def _align_station_metadata(facts_df, coords=None, stations_df=None):
+    """Map preprocessed station index sid -> metadata dict from facts_df.
+
+    Handles the case where facts_df (e.g. 38-row delhi_facts.csv including alipur)
+    has more rows than the preprocessed array (37 stations starting at ashok_vihar).
+    """
+    if facts_df is None:
+        return {}
+    if coords is not None and len(facts_df) != len(coords):
+        # Match ordered coords against stations_df (if available) to recover station_id,
+        # which resolves identical fallback coordinates unambiguously by sequence order.
+        if stations_df is not None and len(stations_df) >= len(coords) and "station_id" in stations_df.columns:
+            st_coords = stations_df[["lat", "lon"]].values.astype(np.float64)
+            matched_ids = []
+            j = 0
+            for c in coords:
+                found = None
+                for k in range(j, len(st_coords)):
+                    if np.max(np.abs(st_coords[k] - c)) < 1e-3:
+                        found = stations_df.iloc[k]["station_id"]
+                        j = k + 1
+                        break
+                matched_ids.append(found)
+            if all(m is not None for m in matched_ids) and "station_id" in facts_df.columns:
+                facts_by_id = facts_df.set_index("station_id")
+                return {
+                    sid: {**facts_by_id.loc[sname].to_dict(), "station_id": sname}
+                    for sid, sname in enumerate(matched_ids)
+                    if sname in facts_by_id.index
+                }
+        # Fallback: nearest coordinate match
+        if "lat" in facts_df.columns and "lon" in facts_df.columns:
+            f_coords = facts_df[["lat", "lon"]].values.astype(np.float64)
+            return {
+                sid: facts_df.iloc[int(np.argmin(((f_coords - c) ** 2).sum(1)))].to_dict()
+                for sid, c in enumerate(coords)
+            }
+    return {sid: facts_df.iloc[sid].to_dict() for sid in range(len(facts_df))}
+
+
+def analyze_station_characteristics(station_metrics, facts_df, coords=None, target_lead="24h", stations_df=None):
     """Correlate 24h MAE with physical station characteristics and spatial isolation."""
     st_ids = list(station_metrics.keys())
     maes = []
@@ -90,16 +130,18 @@ def analyze_station_characteristics(station_metrics, facts_df, coords=None, targ
     median_mae = float(np.median(maes))
     outlier_threshold = 1.5 * median_mae
 
+    meta_map = _align_station_metadata(facts_df, coords=coords, stations_df=stations_df)
+
     station_summary = []
     for i, sid in enumerate(valid_ids):
         mae = maes[i]
-        meta = facts_df.iloc[sid].to_dict() if facts_df is not None and sid < len(facts_df) else {}
+        meta = meta_map.get(sid, {})
         station_summary.append({
             "station_index": sid,
             "station_id": meta.get("station_id", f"station_{sid}"),
             "name": meta.get("name", meta.get("cpcb_name", f"Station {sid}")),
-            "lat": float(meta.get("lat", coords[sid, 0] if coords is not None else 0.0)),
-            "lon": float(meta.get("lon", coords[sid, 1] if coords is not None else 0.0)),
+            "lat": float(meta.get("lat", coords[sid, 0] if coords is not None and sid < len(coords) else 0.0)),
+            "lon": float(meta.get("lon", coords[sid, 1] if coords is not None and sid < len(coords) else 0.0)),
             "MAE_24h": round(float(mae), 3),
             "is_outlier": bool(mae > outlier_threshold),
             "elevation_m": meta.get("elevation_m"),
@@ -198,7 +240,7 @@ def monthly_variation_worst_stations(forecast_dict, worst_station_ids, target="P
     return variation
 
 
-def run_station_analysis(forecast_dict, facts_path=None, stations_path=None, target="PM2.5"):
+def run_station_analysis(forecast_dict, facts_path=None, stations_path=None, coords_path=None, target="PM2.5"):
     """Execute complete spatial station error analysis."""
     facts_df = None
     if facts_path and os.path.exists(facts_path):
@@ -206,12 +248,20 @@ def run_station_analysis(forecast_dict, facts_path=None, stations_path=None, tar
     elif stations_path and os.path.exists(stations_path):
         facts_df = pd.read_csv(stations_path)
 
+    stations_df = None
+    if stations_path and os.path.exists(stations_path):
+        stations_df = pd.read_csv(stations_path)
+
     coords = None
-    if facts_df is not None and "lat" in facts_df.columns and "lon" in facts_df.columns:
+    if coords_path and os.path.exists(coords_path):
+        coords = np.load(coords_path).astype(np.float32)
+    elif facts_df is not None and "lat" in facts_df.columns and "lon" in facts_df.columns:
         coords = facts_df[["lat", "lon"]].values.astype(np.float32)
 
     st_metrics = per_station_metrics(forecast_dict, target=target)
-    char_analysis = analyze_station_characteristics(st_metrics, facts_df, coords=coords, target_lead="24h")
+    char_analysis = analyze_station_characteristics(
+        st_metrics, facts_df, coords=coords, target_lead="24h", stations_df=stations_df
+    )
     clusters = cluster_stations_by_error(st_metrics, n_clusters=3)
 
     # Top 3 worst stations by 24h MAE
@@ -293,7 +343,8 @@ def main():
     ap = argparse.ArgumentParser(description="Spatial station error analysis.")
     ap.add_argument("--forecast", required=True, help="Path to .npz forecast file")
     ap.add_argument("--facts", default="data_pipeline/stations/delhi_facts.csv", help="Station facts CSV")
-    ap.add_argument("--stations", default="data_pipeline/stations/delhi.csv", help="Station metadata CSV")
+    ap.add_argument("--stations", default="data/stations.csv", help="Ordered station metadata CSV")
+    ap.add_argument("--coords", default="data/preprocessed/coords.npy", help="Preprocessed station coords .npy")
     ap.add_argument("--target", default="PM2.5", help="Target pollutant to score")
     ap.add_argument("--out", default="results/paper/station_error_analysis.json", help="Output JSON path")
     ap.add_argument("--out-csv", default="results/paper/station_error_map.csv", help="Output spatial map CSV")
@@ -305,7 +356,7 @@ def main():
 
     print(f"Running station error analysis for {args.target}...")
     results = run_station_analysis(
-        f_dict, facts_path=args.facts, stations_path=args.stations, target=args.target
+        f_dict, facts_path=args.facts, stations_path=args.stations, coords_path=args.coords, target=args.target
     )
 
     # Save JSON
